@@ -49,9 +49,15 @@ jobs:
       # (`./gradlew :app:lintRelease`): a warning there must not keep a signed APK from being built.
       - name: Tests of the trade UI, then the release APK
         run: |
+          set -o pipefail
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests 'com.winlator.cmod.mt5.*' :app:assembleRelease \
-            -x lintVitalRelease --no-daemon
+          if ! ./gradlew :app:testDebugUnitTest --tests 'com.winlator.cmod.mt5.*' :app:assembleRelease \
+                -x lintVitalRelease --no-daemon 2>&1 | tee gradle.log; then
+            # What broke, in the run's annotations too: the step's own log is not readable everywhere.
+            grep -aE "FAILURE:|What went wrong|Caused by|error:|Could not|Execution failed" -A 4 gradle.log |
+              head -40 | while IFS= read -r line; do [ -n "${line}" ] && echo "::error::${line}"; done
+            exit 1
+          fi
 
       - name: Name the APK after the app and check its signature
         run: |
