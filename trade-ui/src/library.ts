@@ -1,6 +1,5 @@
 import type { Chart, TimeFrame } from '@tradecanvas/chart';
-import hboxMTF from './indicators/hboxMTF.js?raw';
-import msMTF from './indicators/msMTF.js?raw';
+import boxBreak from './indicators/boxBreak.js?raw';
 import type { IndicatorButtons } from './indicators/protocol';
 import { SandboxIndicator, type IndicatorEvents, type IndicatorProblem } from './indicators/plugin';
 
@@ -15,9 +14,9 @@ export interface Script {
 }
 
 const KEY = 'mt5:indicators';
+/** The indicators the app comes with. Every one of them can be edited, put back, or deleted and typed again. */
 const BUILT_IN: Script[] = [
-  { id: 'js:msMTF', name: 'MS MTF Osc Panel', code: msMTF, builtIn: true },
-  { id: 'js:hboxMTF', name: 'Hoshdar Box MTF', code: hboxMTF, builtIn: true },
+  { id: 'js:boxBreak', name: 'سقف‌شکن جعبه (بک‌تست)', code: boxBreak, builtIn: true },
 ];
 export const DEFAULT_INDICATOR = BUILT_IN[0].id;
 

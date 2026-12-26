@@ -43,8 +43,11 @@ export interface TimePoint {
   value: number;
 }
 type Timed<T> = T extends unknown ? { [K in keyof T]: K extends 'from' | 'to' | 'at' ? TimePoint : K extends 'points' ? TimePoint[] : T[K] } : never;
-/** The chart's own shapes, placed by time, so bars loaded later do not move them. */
-export type TimedDrawing = Timed<Extract<IndicatorDrawing, { kind: 'box' | 'line' | 'label' | 'polyline' }>> & {
+/** The chart's own shapes, placed by time, so bars loaded later do not move them; and a table, which sits in a corner of the pane. */
+export type TimedDrawing = (
+  | Timed<Extract<IndicatorDrawing, { kind: 'box' | 'line' | 'label' | 'polyline' }>>
+  | Extract<IndicatorDrawing, { kind: 'table' }>
+) & {
   /** Drawn behind the candles, by an indicator that has a `background` plot. */
   behind?: boolean;
 };

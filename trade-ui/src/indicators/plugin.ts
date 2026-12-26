@@ -254,7 +254,10 @@ function onBars(drawings: readonly TimedDrawing[], data: DataSeries): IndicatorD
   const point = ({ time, value }: TimePoint) => ({ bar: barAt(time), value });
   const out: IndicatorDrawing[] = [];
   for (const drawing of drawings) {
-    if (drawing.kind === 'label') {
+    // A table sits in a corner of the pane, not on a bar.
+    if (drawing.kind === 'table') {
+      out.push(drawing);
+    } else if (drawing.kind === 'label') {
       if (drawing.at.time >= first) out.push({ ...drawing, at: point(drawing.at) } as IndicatorDrawing);
     } else if (drawing.kind === 'polyline') {
       out.push({ ...drawing, points: drawing.points.filter((p) => p.time >= first).map(point) } as IndicatorDrawing);

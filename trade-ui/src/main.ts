@@ -5,9 +5,11 @@ import './style.css';
 import { TopBar } from './bar';
 import { SHOWN_ZONE } from './clock';
 import { ConnectScreen } from './connect';
+import { FreeCrosshair, scrollToLive } from './crosshair';
 import { closeTopSheet, confirmSheet, h, ltr, money, openSheet, put, toast, tone } from './dom';
 import { openIndicatorsSheet } from './editor';
 import { Mt5Execution } from './execution';
+import { icon } from './icons';
 import { DEFAULT_INDICATOR, Library } from './library';
 import { CHART_TIMEFRAMES, Market } from './market';
 import { native } from './native';
@@ -46,12 +48,6 @@ const bar = new TopBar(
   {
     grid: () => grid,
     setLayout,
-    crosshair: () => look.crosshair,
-    setCrosshair: (on) => {
-      look.crosshair = on;
-      keepLook();
-      for (const widget of charts.keys()) settle(widget);
-    },
     indicators: () => openIndicatorsSheet(library),
     account: accountSheet,
     changed: () => changed(),
@@ -63,7 +59,26 @@ const bar = new TopBar(
   },
 );
 const panel = new TradePanel(market, (symbol) => void active()?.setSymbol(symbol), accountSheet);
-const screen = h('main', { class: 'trade-screen' }, bar.el, h('div', { class: 'stage' }, h('div', { class: 'chart-holder' }, chartBox, panel.button), panel.el));
+const crosshair = new FreeCrosshair(() => charts.keys());
+const crossButton = h('button', { class: `chart-button${look.crosshair ? ' on' : ''}`, title: 'نشانگر', 'aria-label': 'نشانگر', 'aria-pressed': String(look.crosshair) }, icon('crosshair'));
+const liveButton = h('button', { class: 'chart-button', title: 'کندل زنده', 'aria-label': 'رفتن به کندل زنده' }, icon('live'));
+const tools = h('div', { class: 'chart-tools' }, crossButton, panel.button, liveButton);
+const screen = h('main', { class: 'trade-screen' }, bar.el, h('div', { class: 'stage' }, h('div', { class: 'chart-holder' }, chartBox, tools), panel.el));
+
+/** دکمهٔ نشانگر: نمودار و اسیلاتور سر جایشان می‌مانند و نشانگر با انگشت جابه‌جا می‌شود. */
+function setCrosshair(on: boolean): void {
+  look.crosshair = on;
+  keepLook();
+  crosshair.toggle(on);
+  crossButton.classList.toggle('on', on);
+  crossButton.setAttribute('aria-pressed', String(on));
+}
+crossButton.addEventListener('click', () => setCrosshair(!crosshair.enabled));
+liveButton.addEventListener('click', () => {
+  if (!grid) return;
+  scrollToLive(grid, crosshair.enabled);
+  toast('به کندل زنده رفتیم.');
+});
 
 function accountSheet(): void {
   const facts = h('div', { class: 'list' });
@@ -192,6 +207,8 @@ async function build(): Promise<void> {
         if (held && held.length > 0 && bars[0].time <= held[held.length - 1].time) widget.getChart().updateIntervalSeries(timeframe, bars);
       }
     };
+    // The crosshair as it was left: on, the charts hold still and the finger moves the line.
+    if (look.crosshair) setCrosshair(true);
     keeping = true;
     changed();
   } catch (error) {
@@ -213,6 +230,8 @@ function adopt(widget: ChartWidget): void {
   const chart = widget.getChart();
   const over = h('div', { class: 'over', dir: 'ltr' });
   widget.getSlot('chart')?.append(over);
+  // زیر دکمه‌ها: نشانگر روشن، دکمه‌های اندیکاتور را از دسترس بیرون نمی‌کند.
+  crosshair.attach(widget);
   charts.set(widget, over);
   library.charts.add(chart);
   chart.connectExecution(new Mt5Execution(market, (error) => toast(explainTrade(error), true)));
@@ -227,13 +246,10 @@ function adopt(widget: ChartWidget): void {
   settle(widget);
 }
 
-/** Iran's time, and the crosshair as the bar's button has it. */
+/** Iran's time; the crosshair, its "+" and the chart holding still are the crosshair's own. */
 function settle(widget: ChartWidget): void {
   const now = widget.getSettings();
-  const crosshairMode = look.crosshair ? (now.crosshairMode === 'hidden' ? 'normal' : now.crosshairMode) : 'hidden';
-  // The "+" by the prices goes with the crosshair.
-  widget.getChart().setPriceAxisAddButton(look.crosshair);
-  if (now.timezone !== SHOWN_ZONE || now.crosshairMode !== crosshairMode) widget.setSettings({ timezone: SHOWN_ZONE, crosshairMode });
+  if (now.timezone !== SHOWN_ZONE) widget.setSettings({ timezone: SHOWN_ZONE });
 }
 
 /** The timeframes new charts start on, each the first that no other chart shows. */
@@ -249,6 +265,7 @@ function setLayout(layout: GridLayout): void {
   for (const widget of [...charts.keys()]) {
     if (now.includes(widget)) continue;
     library.charts.forEach((chart) => !now.some((w) => w.getChart() === chart) && library.charts.delete(chart));
+    crosshair.detach(widget);
     charts.delete(widget);
   }
   const shown = new Set<TimeFrame>(now.filter((widget) => before.has(widget)).map((widget) => widget.getTimeframe()));

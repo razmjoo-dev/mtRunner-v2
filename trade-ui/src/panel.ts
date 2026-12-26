@@ -18,7 +18,8 @@ const volumes = (): Record<string, string> => {
 
 /** The trading panel: a drawer under the chart (beside it on a phone held sideways), opened from the button on the chart. */
 export class TradePanel {
-  readonly button = h('button', { class: 'trade-open', 'aria-expanded': 'false', onclick: () => this.toggle() });
+  /** دکمهٔ گرد پنل، در ردیف دکمه‌های پایین‌چپ نمودار. */
+  readonly button = h('button', { class: 'chart-button trade-open', title: 'پنل معامله', 'aria-label': 'پنل معامله', 'aria-expanded': 'false', onclick: () => this.toggle() });
   readonly el = h('section', { class: 'panel', hidden: true, 'aria-label': 'پنل معامله' });
   private readonly tabs = h('div', { class: 'segments' });
   private readonly body = h('div', { class: 'panel-body' });
@@ -64,7 +65,8 @@ export class TradePanel {
     const now = JSON.stringify([this.open, count, this.tab, live?.account]);
     if (now === this.built) return;
     this.built = now;
-    put(this.button, icon(this.open ? 'down' : 'trade'), 'معامله', count > 0 && h('b', { class: 'count' }, count));
+    put(this.button, icon(this.open ? 'down' : 'trade'), count > 0 && h('b', { class: 'count' }, count));
+    this.button.setAttribute('aria-label', this.open ? 'بستن پنل معامله' : 'پنل معامله');
     put(this.tabs, ...(Object.keys(TABS) as Tab[]).map((tab) => h('button', { class: tab === this.tab ? 'on' : '', onclick: () => this.pick(tab) }, TABS[tab], tab === 'trades' && h('b', { class: 'count' }, count > 0 && count))));
     put(this.money, live && h('span', {}, 'ارزش حساب '), live && ltr(`${money(live.account.equity, live.account.digits)} ${live.account.currency}`), live && live.positions.length > 0 && ltr(money(live.account.profit, live.account.digits), `strong ${tone(live.account.profit)}`));
   }

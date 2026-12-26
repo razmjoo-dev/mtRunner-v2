@@ -29,8 +29,6 @@ const TYPES: [ChartType, string][] = [
 export interface BarActions {
   grid(): ChartWidgetGrid | null;
   setLayout(layout: GridLayout): void;
-  crosshair(): boolean;
-  setCrosshair(on: boolean): void;
   indicators(): void;
   account(): void;
   /** Something the saved view holds changed. */
@@ -43,7 +41,6 @@ export class TopBar {
   private readonly symbol = ltr('—', 'strong');
   private readonly symbolButton = h('button', { class: 'bar-symbol', onclick: () => this.press('toolbar.symbol') }, this.symbol);
   private readonly frames = new Map<TimeFrame, HTMLButtonElement>();
-  private readonly crosshair: HTMLButtonElement;
   private readonly undo: HTMLButtonElement;
   private readonly redo: HTMLButtonElement;
   private readonly layout: HTMLButtonElement;
@@ -57,10 +54,6 @@ export class TopBar {
     const tool = (name: IconName, label: string, run: () => void) => h('button', { class: 'tool', onclick: run }, icon(name), h('span', {}, label));
     const part = (name: IconName, label: string, on: string) => tool(name, label, () => this.press(on));
     for (const timeframe of CHART_TIMEFRAMES) this.frames.set(timeframe, h('button', { class: 'frame', dir: 'ltr', onclick: () => void this.widget?.setTimeframe(timeframe) }, timeframe));
-    this.crosshair = tool('crosshair', 'نشانگر', () => {
-      this.actions.setCrosshair(!this.actions.crosshair());
-      this.refresh();
-    });
     this.undo = part('undo', 'واگرد', 'toolbar.undo');
     this.redo = part('redo', 'ازنو', 'toolbar.redo');
     this.layout = tool('layout', 'چند نمودار', () => this.layoutSheet());
@@ -69,7 +62,6 @@ export class TopBar {
       'div',
       { class: 'bar-row' },
       this.symbolButton,
-      this.crosshair,
       gap(),
       ...this.frames.values(),
       gap(),
@@ -132,9 +124,6 @@ export class TopBar {
       const at = on?.getBoundingClientRect();
       if (on && at && this.open && (at.left < left || at.right > right)) this.row.scrollTo({ left: on.offsetLeft - this.row.clientWidth / 2 + on.offsetWidth / 2 });
     }
-    const crosshair = this.actions.crosshair();
-    this.crosshair.classList.toggle('on', crosshair);
-    this.crosshair.setAttribute('aria-pressed', String(crosshair));
     this.layout.classList.toggle('on', this.actions.grid()!.getLayout() !== '1x1');
     for (const [button, part] of [[this.undo, 'undo'], [this.redo, 'redo']] as const) button.disabled = this.cell()?.querySelector<HTMLButtonElement>(`.tcw-toolbar [data-role="${part}"]`)?.disabled ?? true;
   }

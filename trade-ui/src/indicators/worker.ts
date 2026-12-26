@@ -97,7 +97,7 @@ function paint({ plots, fills }: UserDefinition) {
 }
 
 type Place = { time?: number; bar?: number; value: number };
-const SHAPES = ['box', 'line', 'label', 'polyline'];
+const SHAPES = ['box', 'line', 'label', 'polyline', 'table'];
 const MOST_DRAWINGS = 6000;
 
 /** The shapes an indicator returned, all placed by time; one with no place is left out. */
@@ -110,6 +110,11 @@ function placed(times: Float64Array): TimedDrawing[] {
   for (const item of drawn.slice(-MOST_DRAWINGS)) {
     const shape = item as { kind: string; from?: Place; to?: Place; at?: Place; points?: Place[] };
     if (!shape || !SHAPES.includes(shape.kind)) throw new Error(`A drawing's kind is one of ${SHAPES.join(', ')}.`);
+    // A table sits in a corner of the pane: it has no place on the bars to put on the chart's.
+    if (shape.kind === 'table') {
+      out.push(shape as unknown as TimedDrawing);
+      continue;
+    }
     const ends = shape.kind === 'label' ? { at: place(shape.at) } : shape.kind === 'polyline' ? { points: (shape.points ?? []).map(place).filter((p) => p !== null) } : { from: place(shape.from), to: place(shape.to) };
     if (Object.values(ends).every((end) => end !== null)) out.push({ ...shape, ...ends } as TimedDrawing);
   }

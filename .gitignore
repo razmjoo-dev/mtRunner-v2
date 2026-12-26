@@ -14,3 +14,7 @@ app/src/main/assets/proton-9.0-x86_64.txz
 
 **/target/
 .kotlin/
+
+# The trade UI is built into app/src/main/assets/trade
+trade-ui/node_modules/
+trade-ui/dist/
