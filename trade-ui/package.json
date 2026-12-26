@@ -1,0 +1,25 @@
+{
+  "name": "mt5-trade-ui",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "The app's own trading screen: a TradeCanvas chart, JavaScript indicators and trading, over a hidden MetaTrader 5.",
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "test": "node test/compare.mjs test/msMTF-reference && node test/hbox.mjs && node test/clock.mjs"
+  },
+  "dependencies": {
+    "@codemirror/lang-javascript": "6.2.5",
+    "@codemirror/theme-one-dark": "6.1.3",
+    "@tradecanvas/chart": "3.17.1",
+    "@tradecanvas/commons": "3.17.1",
+    "@tradecanvas/core": "3.17.1",
+    "codemirror": "6.0.2"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "4.1.12"
+  }
+}

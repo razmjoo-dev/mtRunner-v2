@@ -1,0 +1,183 @@
+/// <reference lib="webworker" />
+import { defineIndicator as define, type IndicatorDefinition } from '@tradecanvas/core';
+import type { DataSeries, IndicatorFill, IndicatorPlot, IndicatorPlugin } from '@tradecanvas/chart';
+import type { Columns, FromWorker, IndicatorButtons, RunRequest, TimedDrawing, ToWorker } from './protocol';
+
+/**
+ * An indicator the user wrote runs here and nowhere else: a worker of its own, with no page, no
+ * network and no way to MetaTrader. It gets bars and gives back lines, so an indicator copied from
+ * someone else cannot place an order, and one that never ends can be stopped.
+ */
+declare const self: DedicatedWorkerGlobalScope;
+
+type UserContext = { bars: unknown; inputs: Record<string, unknown>; ta: unknown; mtf: Record<string, Columns>; chart: RunRequest['chart'] };
+/** A colour by its CSS value; the chart's own way, an index into its palette, works too. */
+type Coloured<T> = Omit<T, 'color' | 'downColor'> & { color?: string | number; downColor?: string | number };
+type UserDefinition = Omit<IndicatorDefinition, 'levels' | 'calculate' | 'plots' | 'fills'> & {
+  plots?: Coloured<IndicatorPlot>[];
+  fills?: Coloured<IndicatorFill>[];
+  /** Other timeframes it reads, handed to `calculate` as `mtf['5m']`. */
+  timeframes?: string[];
+  levels?: number[] | ((context: { inputs: Record<string, unknown> }) => number[]);
+  /** Buttons on the chart for its on/off inputs. */
+  buttons?: IndicatorButtons;
+  /** Its lines by their keys, and `drawings`: shapes placed by time or by bar. */
+  calculate(context: UserContext): Record<string, unknown>;
+};
+
+const post = (message: FromWorker, transfer: Transferable[] = []) => self.postMessage(message, transfer);
+const EMPTY: Columns = { length: 0, time: new Float64Array(), open: new Float64Array(), high: new Float64Array(), low: new Float64Array(), close: new Float64Array(), volume: new Float64Array() };
+const MOST_LOGS = 40;
+
+let definition: UserDefinition | null = null;
+let plugin: IndicatorPlugin | null = null;
+let around: Pick<RunRequest, 'mtf' | 'chart'> = { mtf: {}, chart: { timeframe: '1m', period: 60_000, symbol: '', point: 0 } };
+let seen: Record<string, unknown> = {};
+let drawn: unknown[] = [];
+let logs = 0;
+
+for (const name of ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'WebTransport', 'BroadcastChannel', 'importScripts', 'indexedDB', 'caches', 'Worker', 'SharedWorker']) {
+  // On every object it is reached through; the page's content policy blocks the network all the same.
+  for (let at: object | null = self; at; at = Object.getPrototypeOf(at) as object | null) {
+    if (at !== self && !Object.prototype.hasOwnProperty.call(at, name)) continue;
+    try {
+      Object.defineProperty(at, name, { value: undefined, configurable: false, writable: false });
+    } catch {
+      // Fixed by the browser.
+    }
+  }
+}
+
+for (const level of ['log', 'info', 'warn', 'error'] as const) {
+  console[level] = (...parts: unknown[]) => {
+    if (logs++ >= MOST_LOGS) return;
+    post({ type: 'log', level: level === 'log' ? 'info' : level, text: parts.map(show).join(' ') });
+  };
+}
+
+function show(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (value instanceof Error) return value.message;
+  try {
+    const text = JSON.stringify(value) ?? String(value);
+    return text.length > 400 ? `${text.slice(0, 400)}…` : text;
+  } catch {
+    return String(value);
+  }
+}
+
+/** Where in the user's own code an error is from. The lines before it are those `new Function` adds. */
+const ADDED_LINES = 2;
+function failure(error: unknown, id: number | null): FromWorker {
+  const message = error instanceof Error ? `${error.name === 'Error' ? '' : `${error.name}: `}${error.message}` : String(error);
+  const at = error instanceof Error ? /indicator\.js:(\d+)/.exec(error.stack ?? '') : null;
+  return { type: 'failed', id, message, line: at ? Math.max(1, Number(at[1]) - ADDED_LINES) : null };
+}
+
+function levelsFor(inputs: Record<string, unknown>): number[] | null {
+  const levels = definition?.levels;
+  return typeof levels === 'function' ? levels({ inputs }).filter((v) => Number.isFinite(v)) : null;
+}
+
+const PALETTE = ['#3b82f6', '#f59e0b', '#22c55e', '#ef4444', '#a855f7', '#06b6d4'];
+
+/** The colours named in the definition as a palette of the chart's, and each line's place in it. */
+function paint({ plots, fills }: UserDefinition) {
+  const colors: string[] = [];
+  const place = (color: string | number | undefined, i: number): number => {
+    if (typeof color === 'number') return color;
+    const css = color ?? PALETTE[i % PALETTE.length];
+    if (!colors.includes(css)) colors.push(css);
+    return colors.indexOf(css);
+  };
+  const painted = <T extends object>(item: Coloured<T>, i: number) => ({ ...item, color: place(item.color, i), ...(item.downColor !== undefined ? { downColor: place(item.downColor, i) } : {}) });
+  const looks = { ...(plots ? { plots: plots.map(painted) } : {}), ...(fills ? { fills: fills.map(painted) } : {}) };
+  // Palette places past the named colours keep the usual ones.
+  return { looks, colors: colors.length > 0 ? [...colors, ...PALETTE.slice(colors.length)] : null };
+}
+
+type Place = { time?: number; bar?: number; value: number };
+const SHAPES = ['box', 'line', 'label', 'polyline'];
+const MOST_DRAWINGS = 6000;
+
+/** The shapes an indicator returned, all placed by time; one with no place is left out. */
+function placed(times: Float64Array): TimedDrawing[] {
+  const place = (at: Place | undefined): { time: number; value: number } | null => {
+    const time = at?.time ?? (at?.bar === undefined ? undefined : times[Math.min(times.length - 1, Math.max(0, Math.round(at.bar)))]);
+    return at && Number.isFinite(time) && Number.isFinite(at.value) ? { time: time!, value: at.value } : null;
+  };
+  const out: TimedDrawing[] = [];
+  for (const item of drawn.slice(-MOST_DRAWINGS)) {
+    const shape = item as { kind: string; from?: Place; to?: Place; at?: Place; points?: Place[] };
+    if (!shape || !SHAPES.includes(shape.kind)) throw new Error(`A drawing's kind is one of ${SHAPES.join(', ')}.`);
+    const ends = shape.kind === 'label' ? { at: place(shape.at) } : shape.kind === 'polyline' ? { points: (shape.points ?? []).map(place).filter((p) => p !== null) } : { from: place(shape.from), to: place(shape.to) };
+    if (Object.values(ends).every((end) => end !== null)) out.push({ ...shape, ...ends } as TimedDrawing);
+  }
+  return JSON.parse(JSON.stringify(out)) as TimedDrawing[];
+}
+
+function load(code: string): void {
+  definition = null;
+  const defineIndicator = (given: UserDefinition) => {
+    if (definition) throw new Error('One indicator a file: defineIndicator() was called twice.');
+    if (!given || typeof given.calculate !== 'function') throw new Error('defineIndicator() needs a calculate() function.');
+    if (!given.id || !given.name) throw new Error('defineIndicator() needs an id and a name.');
+    definition = given;
+  };
+  new Function('defineIndicator', `"use strict";${code}\n//# sourceURL=indicator.js`)(defineIndicator);
+  const user = definition as UserDefinition | null;
+  if (!user) throw new Error('The code never called defineIndicator().');
+  const timeframes = user.timeframes ?? [];
+  around = { ...around, mtf: Object.fromEntries(timeframes.map((tf) => [tf, EMPTY])) };
+  const defaults = Object.fromEntries(Object.entries(user.inputs ?? {}).map(([name, input]) => [name, input.default]));
+  const { levels, buttons, ...rest } = user;
+  for (const { input } of buttons?.items ?? []) if (typeof user.inputs?.[input]?.default !== 'boolean') throw new Error(`buttons: "${input}" is not an on/off input.`);
+  const { looks, colors } = paint(user);
+  plugin = define({
+    ...rest,
+    shortName: user.shortName ?? user.name,
+    ...looks,
+    levels: typeof levels === 'function' ? levels({ inputs: defaults }) : levels,
+    calculate: ({ bars, inputs, ta }) => {
+      seen = inputs;
+      const { drawings, ...lines } = user.calculate({ bars, inputs, ta, ...around });
+      drawn = Array.isArray(drawings) ? drawings : [];
+      return lines as never;
+    },
+  } as IndicatorDefinition);
+  // What cannot be sent (a function) has no meaning on the other side.
+  const descriptor = JSON.parse(JSON.stringify(plugin.descriptor)) as IndicatorPlugin['descriptor'];
+  if (colors) descriptor.defaultStyle = { colors };
+  post({ type: 'loaded', descriptor, timeframes, buttons: buttons ? (JSON.parse(JSON.stringify(buttons)) as IndicatorButtons) : null });
+}
+
+function run(request: RunRequest): void {
+  if (!plugin) throw new Error('The indicator is not loaded.');
+  logs = 0;
+  drawn = [];
+  const started = performance.now();
+  around = { mtf: { ...around.mtf, ...request.mtf }, chart: request.chart };
+  const { bars } = request;
+  const data: DataSeries = new Array(bars.length);
+  for (let i = 0; i < bars.length; i++) data[i] = { time: bars.time[i], open: bars.open[i], high: bars.high[i], low: bars.low[i], close: bars.close[i], volume: bars.volume[i] };
+  const { series = [] } = plugin.calculate(data, { id: plugin.descriptor.id, instanceId: '', params: request.params } as never);
+  const lines: Record<string, Float64Array> = {};
+  for (let i = 0; i < series.length; i++) {
+    const point = series[i];
+    if (!point) continue;
+    for (const key in point) {
+      const value = point[key];
+      if (value !== undefined) (lines[key] ??= new Float64Array(bars.length).fill(NaN))[i] = value;
+    }
+  }
+  post({ type: 'result', id: request.id, lines, levels: levelsFor(seen), drawings: placed(bars.time), ms: performance.now() - started }, Object.values(lines).map((line) => line.buffer));
+}
+
+self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
+  try {
+    if (data.type === 'load') load(data.code);
+    else run(data);
+  } catch (error) {
+    post(failure(error, data.type === 'run' ? data.id : null));
+  }
+};
