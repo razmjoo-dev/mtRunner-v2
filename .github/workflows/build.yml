@@ -22,6 +22,11 @@ jobs:
       - uses: actions/setup-java@v6
         with: { distribution: temurin, java-version: 17 }
 
+      # The pinned Gradle, fetched with retries and a mirror and checked against its SHA-256; the
+      # wrapper finds it on the disk and goes on with the same checksum check.
+      - name: Get Gradle, with retries
+        run: bash .github/scripts/prepare-gradle.sh
+
       # A key of your own, kept in the repository's secrets, wins; without one the public release key
       # committed in signing/ signs the APK (see signing/README.md).
       - name: Sign with your own key when its secrets are set
