@@ -30,6 +30,9 @@ export interface BarActions {
   grid(): ChartWidgetGrid | null;
   setLayout(layout: GridLayout): void;
   indicators(): void;
+  /** The trading days the charts load back to: the value kept, and the new one typed in. */
+  days(): number;
+  loadDays(days: number): void;
   /** The picture of the charts: what goes in it, then saved. */
   picture(): void;
   account(): void;
@@ -46,6 +49,8 @@ export class TopBar {
   private readonly undo: HTMLButtonElement;
   private readonly redo: HTMLButtonElement;
   private readonly layout: HTMLButtonElement;
+  /** How many trading days back the chart loads: the history is paged in until they are all there. */
+  private readonly days: HTMLInputElement = h('input', { class: 'days', type: 'number', min: '1', max: '400', inputmode: 'numeric', 'aria-label': 'روز معاملاتی', title: 'روز معاملاتی که لود می‌شود', onchange: () => this.actions.loadDays(Math.max(1, Math.min(400, Math.floor(Number(this.days.value) || 1)))) }) as HTMLInputElement;
   readonly status = h('button', { class: 'account', onclick: () => this.actions.account() });
   private readonly row: HTMLElement;
   private readonly handle: HTMLButtonElement;
@@ -68,6 +73,7 @@ export class TopBar {
       ...this.frames.values(),
       gap(),
       this.layout,
+      h('label', { class: 'days-label' }, h('span', {}, 'روز'), this.days),
       tool('code', 'اندیکاتورهای من', () => this.actions.indicators()),
       part('indicators', 'همهٔ اندیکاتورها', 'toolbar.indicators'),
       tool('draw', 'ابزار رسم', () => this.cell()?.querySelector<HTMLElement>('.tcw-sidebar-fab')?.click()),
@@ -127,6 +133,7 @@ export class TopBar {
       if (on && at && this.open && (at.left < left || at.right > right)) this.row.scrollTo({ left: on.offsetLeft - this.row.clientWidth / 2 + on.offsetWidth / 2 });
     }
     this.layout.classList.toggle('on', this.actions.grid()!.getLayout() !== '1x1');
+    if (document.activeElement !== this.days) this.days.value = String(this.actions.days());
     for (const [button, part] of [[this.undo, 'undo'], [this.redo, 'redo']] as const) button.disabled = this.cell()?.querySelector<HTMLButtonElement>(`.tcw-toolbar [data-role="${part}"]`)?.disabled ?? true;
   }
 

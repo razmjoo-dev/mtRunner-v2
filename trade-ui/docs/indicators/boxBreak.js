@@ -35,6 +35,8 @@ defineIndicator({
     InpCapital: { default: 1000, kind: 'number', min: 1, label: 'سرمایهٔ اولیه (دلار)' },
     InpLotPer100: { default: 0.01, kind: 'number', min: 0.001, step: 0.001, label: 'لات به ازای هر ۱۰۰ دلار' },
     InpContract: { default: 100, kind: 'number', min: 1, label: 'اندازهٔ قرارداد (طلا ۱۰۰ اونس؛ فارکس ۱۰۰٬۰۰۰)' },
+    InpSpread: { default: 0, kind: 'number', min: 0, label: 'اسپرد (پوینت؛ طلا: ۱۰ = ۰٫۱ دلار)' },
+    InpCommission: { default: 0, kind: 'number', min: 0, label: 'کمیسیون به ازای هر لات (دلار، رفت و برگشت)' },
     InpLeverage: { default: 100, kind: 'int', min: 1, max: 1000, label: 'اهرم' },
     InpCallLevel: { default: 50, kind: 'number', min: 0, max: 100, label: 'کال مارجین (٪ سطح مارجین)' },
     // شکست
@@ -76,10 +78,12 @@ defineIndicator({
     // نمایش
     InpShowLevels: { default: true, label: 'خطوط سقف و کف' },
     InpShowTrades: { default: true, label: 'خط معامله‌ها' },
+    InpShowEntry: { default: true, label: 'سطح ورود به معامله' },
     InpShowLabels: { default: true, label: 'برچسب سود یا زیان و پیپ' },
     InpStatsOpen: { default: true, label: 'جدول آمار باز باشد' },
     InpPanelOpen: { default: true, label: 'پنل فیلتر باز باشد' },
     InpLevelColor: { default: '#7d9bff', kind: 'color', label: 'رنگ سطوح' },
+    InpEntryColor: { default: '#9aa4b2', kind: 'color', label: 'رنگ سطح ورود' },
     InpWonColor: { default: '#26a69a', kind: 'color', label: 'رنگ معاملهٔ سودده' },
     InpLostColor: { default: '#ef5350', kind: 'color', label: 'رنگ معاملهٔ ضررده' },
     InpCallColor: { default: '#ffb300', kind: 'color', label: 'رنگ کال مارجین' },
@@ -114,6 +118,10 @@ defineIndicator({
     const leverage = Math.max(1, inputs.InpLeverage);
     const capital = Math.max(1, inputs.InpCapital);
     const onStep = (lots) => Math.round(lots * 100) / 100;
+    // اسپرد: قیمت کندل‌ها «بید» است. خرید با «اسک» باز می‌شود (بید + اسپرد)؛ فروش که با بید باز می‌شود،
+    // با اسک بسته می‌شود، پس حد ضرر و حد سود فروش وقتی زده می‌شوند که سقف و کف اسک به سطح برسد.
+    const spread = Math.max(0, inputs.InpSpread) * point;
+    const commission = Math.max(0, inputs.InpCommission);
 
     let balance = capital;
     let peak = capital;
@@ -142,21 +150,24 @@ defineIndicator({
         const dir = open.side === 'buy' ? 1 : -1;
         let exit = 0;
         let why = '';
-        if (open.sl > 0 && (dir > 0 ? low <= open.sl : high >= open.sl)) {
+        const hi = dir < 0 ? high + spread : high;
+        const lo = dir < 0 ? low + spread : low;
+        if (open.sl > 0 && (dir > 0 ? lo <= open.sl : hi >= open.sl)) {
           exit = open.sl;
           why = 'sl';
-        } else if (open.tp > 0 && (dir > 0 ? high >= open.tp : low <= open.tp)) {
+        } else if (open.tp > 0 && (dir > 0 ? hi >= open.tp : lo <= open.tp)) {
           exit = open.tp;
           why = 'tp';
         } else if (open.margin > 0) {
-          const equity = balance + (close - open.entry) * dir * contract * open.lots;
+          const equity = balance + (close - open.entry) * dir * contract * open.lots - commission * open.lots;
           if (equity <= 0 || (equity / open.margin) * 100 <= inputs.InpCallLevel) {
             exit = close;
             why = 'call';
           }
         }
         if (exit > 0) {
-          const gross = (exit - open.entry) * dir * contract * open.lots;
+          const fee = commission * open.lots;
+          const gross = (exit - open.entry) * dir * contract * open.lots - fee;
           balance += gross;
           if (balance > peak) peak = balance;
           worst = Math.max(worst, peak > 0 ? ((peak - balance) / peak) * 100 : 100);
@@ -164,11 +175,11 @@ defineIndicator({
             balance = 0;
             dead = true;
           }
-          trades.push({ ...open, to: i, exit, why, gross, day: dayOf(bars.time[i]) });
+          trades.push({ ...open, to: i, exit, why, gross, fee, day: dayOf(bars.time[i]) });
           open = null;
           continue;
         }
-        const equity = balance + (close - open.entry) * dir * contract * open.lots;
+        const equity = balance + (close - open.entry) * dir * contract * open.lots - commission * open.lots;
         if (equity > peak) peak = equity;
         worst = Math.max(worst, peak > 0 ? ((peak - equity) / peak) * 100 : 100);
         continue;
@@ -210,6 +221,8 @@ defineIndicator({
       pool = null;
 
       if (dead) continue;
+      // خرید با اسک باز می‌شود: حد ضرر و حد سود و حجم از همان قیمت حساب می‌شوند.
+      if (side === 'buy') entry += spread;
       const lots = lotsFor(balance, entry);
       if (lots < STEP) continue;
       const dir = side === 'buy' ? 1 : -1;
@@ -254,6 +267,10 @@ defineIndicator({
     const net = won - lost;
 
     // ---- شکل‌ها ----
+    // هر برچسب جدا و ثابت روی یک کندل است: TP سبز بالای سقف کندل خروج، SL قرمز زیر کف آن، و سود یا زیان بالا یا زیر کندل ورود.
+    const text = (time, value, label, position, color) => ({
+      kind: 'label', at: { time, value }, text: label, position, style: 'text', color, textColor: color, size: 11, align: 'center', bold: true, italic: false,
+    });
     if (inputs.InpShowLevels) {
       for (const level of levels) {
         if (!inScope(level.day)) continue;
@@ -264,96 +281,75 @@ defineIndicator({
       }
     }
 
-    const slText = (distance) => (distance > 0 ? `SL ${pips(distance)} پیپ` : 'SL —');
-    const tpText = (distance) => (distance > 0 ? `TP ${pips(distance)} پیپ` : 'TP —');
+    const pipText = (distance) => (Number.isFinite(distance) ? pips(distance) : '—');
 
-    if (inputs.InpShowTrades) {
-      for (const trade of shown) {
-        const color = trade.why === 'tp' ? inputs.InpWonColor : trade.why === 'call' ? inputs.InpCallColor : trade.gross >= 0 ? inputs.InpWonColor : inputs.InpLostColor;
+    for (const trade of shown) {
+      const won = trade.gross >= 0;
+      const color = trade.why === 'call' ? inputs.InpCallColor : won ? inputs.InpWonColor : inputs.InpLostColor;
+      if (inputs.InpShowEntry) {
+        drawings.push({
+          kind: 'line',
+          from: { time: bars.time[trade.bar], value: trade.entry },
+          to: { time: bars.time[trade.to], value: trade.entry },
+          color: inputs.InpEntryColor, width: 1, lineStyle: 'dashed',
+        });
+      }
+      if (inputs.InpShowTrades) {
         drawings.push({
           kind: 'line',
           from: { time: bars.time[trade.bar], value: trade.entry },
           to: { time: bars.time[trade.to], value: trade.exit },
-          color,
-          width: 2,
-          lineStyle: 'dashed',
+          color, width: 2, lineStyle: 'dashed',
         });
-        if (inputs.InpShowLabels) {
-          const reason = trade.why === 'call' ? 'کال مارجین' : trade.why === 'tp' ? 'TP' : trade.why === 'sl' ? 'SL' : '';
-          drawings.push({
-            kind: 'label',
-            at: { time: bars.time[trade.to], value: trade.exit },
-            text: `${signed(trade.gross)} $ ${reason ? `(${reason}) ` : ''}· ${slText(trade.slDistance)} · ${tpText(trade.tpDistance)}`,
-            position: trade.side === 'buy' ? 'above' : 'below',
-            style: 'bubble',
-            color,
-            textColor: '#ffffff',
-            size: 11,
-            align: 'center',
-            bold: false,
-            italic: false,
-          });
-        }
+      }
+      if (inputs.InpShowLabels) {
+        const entryAbove = trade.side === 'buy';
+        drawings.push(text(bars.time[trade.bar], entryAbove ? bars.high[trade.bar] : bars.low[trade.bar], `${signed(trade.gross)} $`, entryAbove ? 'above' : 'below', color));
+        if (trade.tpDistance > 0) drawings.push(text(bars.time[trade.to], bars.high[trade.to], `TP ${pipText(trade.tpDistance)} پیپ`, 'above', inputs.InpWonColor));
+        if (trade.slDistance > 0) drawings.push(text(bars.time[trade.to], bars.low[trade.to], `SL ${pipText(trade.slDistance)} پیپ`, 'below', inputs.InpLostColor));
       }
     }
 
-    // معاملهٔ باز: خط چین تا آخرین کندل و برچسب شناور.
-    if (open && inScope(dayOf(bars.time[open.bar])) && inputs.InpShowTrades) {
+    // معاملهٔ باز: خط تا آخرین کندل و برچسب‌ها روی همان کندل‌ها.
+    if (open && inScope(dayOf(bars.time[open.bar]))) {
       const lastClose = bars.close[n - 1];
       const dir = open.side === 'buy' ? 1 : -1;
-      const floating = (lastClose - open.entry) * dir * contract * open.lots;
+      const floating = (lastClose - open.entry) * dir * contract * open.lots - commission * open.lots;
       const color = floating >= 0 ? inputs.InpWonColor : inputs.InpLostColor;
-      drawings.push({
-        kind: 'line',
-        from: { time: bars.time[open.bar], value: open.entry },
-        to: { time: bars.time[n - 1], value: lastClose },
-        color,
-        width: 2,
-        lineStyle: 'dotted',
-      });
+      if (inputs.InpShowEntry) {
+        drawings.push({ kind: 'line', from: { time: bars.time[open.bar], value: open.entry }, to: { time: bars.time[n - 1], value: open.entry }, color: inputs.InpEntryColor, width: 1, lineStyle: 'dashed' });
+      }
+      if (inputs.InpShowTrades) {
+        drawings.push({ kind: 'line', from: { time: bars.time[open.bar], value: open.entry }, to: { time: bars.time[n - 1], value: lastClose }, color, width: 2, lineStyle: 'dotted' });
+      }
       if (inputs.InpShowLabels) {
-        drawings.push({
-          kind: 'label',
-          at: { time: bars.time[n - 1], value: lastClose },
-          text: `باز ${signed(floating)} $ · ${slText(open.slDistance)} · ${tpText(open.tpDistance)}`,
-          position: open.side === 'buy' ? 'above' : 'below',
-          style: 'bubble',
-          color,
-          textColor: '#ffffff',
-          size: 11,
-          align: 'center',
-          bold: false,
-          italic: false,
-        });
+        const entryAbove = open.side === 'buy';
+        drawings.push(text(bars.time[open.bar], entryAbove ? bars.high[open.bar] : bars.low[open.bar], `باز ${signed(floating)} $`, entryAbove ? 'above' : 'below', color));
+        if (open.tpDistance > 0) drawings.push(text(bars.time[n - 1], bars.high[n - 1], `TP ${pipText(open.tpDistance)} پیپ`, 'above', inputs.InpWonColor));
+        if (open.slDistance > 0) drawings.push(text(bars.time[n - 1], bars.low[n - 1], `SL ${pipText(open.slDistance)} پیپ`, 'below', inputs.InpLostColor));
       }
     }
 
-    // ---- جدول آمار: با دکمه باز و بسته می‌شود ----
-    const title = (cells, text, rows) => {
-      cells.push({ column: 0, row: 0, text, columnSpan: 2, align: 'center', bold: true, textColor: '#e6e9ee' });
-      return rows;
-    };
+    // ---- جدول آمار: بالا-راست، کوچک، با دکمه باز و بسته می‌شود ----
     const statsCells = [];
     const statsRows = [
       ['سرمایه', money(capital)],
       ['موجودی پایان', money(balance)],
-      ['روزهای معاملاتی ثبت‌شده', String(scopeDays.size)],
+      ['روزهای معاملاتی', String(scopeDays.size)],
       ['معامله‌ها', String(shown.length)],
-      ['سودده', String(wins.length)],
-      ['ضررده', String(losses.length)],
-      ['کال مارجین', String(calls)],
+      ['سودده / ضررده', `${wins.length} / ${losses.length}`],
+      ['کال مارجین / افت', `${calls} / ${percent(worst)}`],
       ['سود', money(won)],
       ['زیان', money(lost)],
-      ['خالص', `${signed(net)}`],
+      ['خالص', signed(net)],
       ['بازده', percent((net / capital) * 100)],
-      ['بیشترین افت', percent(worst)],
     ];
-    title(statsCells, inputs.InpFilterOn ? `آمار: ${scopeText}` : 'آمار معامله', 1);
+    statsCells.push({ column: 0, row: 0, text: inputs.InpFilterOn ? `آمار: ${scopeText}` : 'آمار معامله', columnSpan: 2, align: 'center', bold: true, size: 10, textColor: '#e6e9ee' });
     if (inputs.InpStatsOpen) {
       statsRows.forEach(([name, value], i) => {
         const color = name === 'خالص' ? (net >= 0 ? inputs.InpWonColor : inputs.InpLostColor) : undefined;
-        statsCells.push({ column: 0, row: i + 1, text: name, align: 'right' });
-        statsCells.push({ column: 1, row: i + 1, text: value, align: 'left', textColor: color, bold: true });
+        statsCells.push({ column: 0, row: i + 1, text: name, align: 'right', size: 10 });
+        statsCells.push({ column: 1, row: i + 1, text: value, align: 'left', textColor: color, bold: true, size: 10 });
       });
     }
     drawings.push({
@@ -367,29 +363,27 @@ defineIndicator({
       borderColor: '#2a303a',
     });
 
-    // ---- پنل فیلتر: کنار جدول آمار ----
+    // ---- پنل فیلتر: زیر جدول آمار، در پایین-راست ----
     const panelCells = [];
-    title(panelCells, 'فیلتر روز', 1);
+    panelCells.push({ column: 0, row: 0, text: 'فیلتر روز', columnSpan: 2, align: 'center', bold: true, size: 10, textColor: '#e6e9ee' });
     if (inputs.InpPanelOpen) {
       const panelRows = [
         ['وضعیت', inputs.InpFilterOn ? 'فعال' : 'خاموش', inputs.InpFilterOn ? inputs.InpWonColor : '#97a0ae'],
         ['بازه', inputs.InpFilterOn ? scopeText : 'همه'],
         ['تاریخ', inputs.InpFilterOn ? `${dayDate(dayLow)} تا ${dayDate(dayHigh)}` : '—'],
-        ['روزهای معاملاتی در بازه', String(scopeDays.size)],
-        ['روزهای معاملاتی کل', String(allDays.size)],
-        ['آخرین کندل', dayDate(last)],
+        ['روز معاملاتی در بازه', String(scopeDays.size)],
+        ['روز معاملاتی کل', String(allDays.size)],
       ];
       panelRows.forEach(([name, value, color], i) => {
-        panelCells.push({ column: 0, row: i + 1, text: name, align: 'right' });
-        panelCells.push({ column: 1, row: i + 1, text: value, align: 'left', textColor: color, bold: true });
+        panelCells.push({ column: 0, row: i + 1, text: name, align: 'right', size: 10 });
+        panelCells.push({ column: 1, row: i + 1, text: value, align: 'left', textColor: color, bold: true, size: 10 });
       });
-      panelCells.push({ column: 0, row: panelRows.length + 1, text: 'از و تا را در تنظیمات (روز پیش) وارد کنید.', columnSpan: 2, align: 'center', textColor: '#97a0ae' });
     }
     drawings.push({
       kind: 'table',
-      position: 'top-center',
+      position: 'bottom-right',
       columns: 2,
-      rows: inputs.InpPanelOpen ? 8 : 1,
+      rows: inputs.InpPanelOpen ? 6 : 1,
       cells: panelCells,
       background: '#0f1217e6',
       frameColor: '#2a303a',

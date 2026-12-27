@@ -28,7 +28,7 @@ const connect = new ConnectScreen(market);
 put(root, connect.el);
 
 /** What of the page itself is kept: the bar open, the crosshair on. */
-const look: { bar: boolean; crosshair: boolean; picture: PictureOptions } = { bar: true, crosshair: false, picture: { indicators: true, names: true } };
+const look: { bar: boolean; crosshair: boolean; days: number; picture: PictureOptions } = { bar: true, crosshair: false, days: 1, picture: { indicators: true, names: true } };
 try {
   const kept = JSON.parse(localStorage.getItem(LOOK) ?? '{}') as Partial<typeof look>;
   Object.assign(look, kept, { picture: { indicators: true, names: true, ...kept.picture } });
@@ -53,6 +53,8 @@ const bar = new TopBar(
     setLayout,
     indicators: () => openIndicatorsSheet(library),
     picture: pictureSheet,
+    days: () => look.days,
+    loadDays: (days) => void loadDays(days),
     account: accountSheet,
     changed: () => changed(),
   },
@@ -85,6 +87,30 @@ liveButton.addEventListener('click', () => {
 });
 
 unlockSound();
+
+/** The trading day a bar is on, in Iran's time (the chart's zone). */
+const tradingDay = (time: number): number => Math.floor((time + 12_600_000) / 86_400_000);
+
+/**
+ * Pages older bars in until the chart holds `days` trading days, from the oldest one it has. The indicators
+ * then count from the first candle loaded, so the figures are the same whatever the number of days.
+ */
+async function loadDays(days: number): Promise<void> {
+  look.days = days;
+  keepLook();
+  const widget = active();
+  if (!widget) return;
+  const chart = widget.getChart();
+  const held = () => new Set(chart.getData().map((bar) => tradingDay(bar.time))).size;
+  chart.setHistoryLoader((before, limit) => market.bars(widget.getSymbol(), widget.getTimeframe(), limit, before), { pageSize: 1000 });
+  let rounds = 0;
+  while (held() < days && rounds < 400 && chart.hasMoreHistory()) {
+    rounds++;
+    if ((await chart.loadMoreHistory()) === 0) break;
+  }
+  const got = held();
+  toast(got < days ? `${got} روز معاملاتی لود شد؛ تاریخچهٔ بیشتری نیست.` : `${got} روز معاملاتی لود شد.`);
+}
 
 /** عکس از همهٔ نمودارها: اندیکاتورها و نام‌هایشان می‌توانند در عکس بمانند یا نمانند. */
 function pictureSheet(): void {
@@ -360,7 +386,8 @@ function drawButtons(): void {
       over.dataset.now = now;
       put(over, ...boxes.map(({ instanceId, items }) => h('div', { class: 'indicator-buttons' }, ...items.map(({ input, label, on, css }) => h('button', { class: on ? 'on' : '', 'aria-pressed': String(on), style: `--own: ${css}`, onclick: () => chart.updateIndicator(instanceId, { [input]: !on }) }, label)))));
     }
-    const { x, width } = chart.getPlotRect();
+    const plot = chart.getPlotRect();
+    const { x, width } = plot;
     // On a small chart the price of each bar leaves no room for the bars: its name and change alone.
     const narrow = width < 230;
     if (over.classList.toggle('narrow', narrow) !== (over.dataset.narrow === 'true')) {
@@ -371,7 +398,8 @@ function drawButtons(): void {
     if (boxes.length > 0) {
       over.style.left = `${x}px`;
       over.style.width = `${width}px`;
-      over.style.top = `${chart.getLegendBottom()}px`;
+      // زیر راهنمای نمودار و روی اسم اندیکاتورها نمی‌نشینند: پایین-چپ قیمت، بالای محور زمان.
+      over.style.top = `${plot.y + plot.height - 36}px`;
     }
   }
 }
