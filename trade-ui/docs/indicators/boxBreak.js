@@ -34,6 +34,7 @@ const percent = (value) => `${value.toFixed(1)}%`;
 const signed = (value) => `${value >= 0 ? '+' : '−'}${money(Math.abs(value))}`;
 const count = (value, most) => Math.max(0, Math.min(most, Math.floor(Number(value) || 0)));
 const clock = (hour, minute) => `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+const clockOf = (time) => { const m = minuteOf(time); return clock(Math.floor(m / 60), m % 60); };
 
 defineIndicator({
   id: 'boxBreak',
@@ -50,7 +51,7 @@ defineIndicator({
     InpCommission: { default: 0, kind: 'number', min: 0, label: 'کمیسیون به ازای هر لات (دلار؛ کل رفت و برگشت، یک بار کسر می‌شود)' },
     InpCompensate: { default: false, label: 'جبران اسپرد و کمیسیون در حد سود' },
     InpLeverage: { default: 100, kind: 'int', min: 1, max: 1000, label: 'اهرم' },
-    InpCallLevel: { default: 50, kind: 'number', min: 0, max: 100, label: 'کال مارجین (٪ سطح مارجین)' },
+    InpCallPercent: { default: 50, kind: 'number', min: 0, max: 100, label: 'کال مارجین: ٪ ضرر از سرمایهٔ اولیه (وقتی کل سود و این درصد از سرمایه برود)' },
     // بازهٔ معاملات (وقت ایران)
     InpSessionOn: { default: false, label: 'محدود کردن ساعت معامله' },
     InpStartHour: { default: 0, kind: 'int', min: 0, max: 23, label: 'شروع معامله: ساعت' },
@@ -137,6 +138,8 @@ defineIndicator({
     const commission = Math.max(0, inputs.InpCommission);
     const every = Math.max(1, inputs.InpLotEvery);
     const perStep = Math.max(STEP, inputs.InpLotAmount);
+    // حد کال: سرمایهٔ اولیه منهای درصد ضرر. رسیدن سرمایه به این عدد یعنی کال مارجین، نسبت به بالانس اولیه.
+    const callLevel = capital * (1 - Math.min(100, Math.max(0, inputs.InpCallPercent)) / 100);
 
     // بازهٔ معاملات بر حسب دقیقهٔ روز به وقت ایران.
     const startAt = count(inputs.InpStartHour, 23) * 60 + count(inputs.InpStartMinute, 59);
@@ -165,6 +168,7 @@ defineIndicator({
       let peak = balance0;
       let worst = 0;
       let dead = false;
+      let calledAt = -1;
       let open = null;
       let pool = null;
       const levels = [];
@@ -182,24 +186,30 @@ defineIndicator({
           let why = '';
           const hi = dir < 0 ? high + spread : high;
           const lo = dir < 0 ? low + spread : low;
+          const fee = commission * open.lots;
+          const worstPrice = dir > 0 ? lo : hi;
+          // کال مارجین: اگر در این کندل، در بدترین قیمت، سرمایه به حد کال برسد، همان قیمت بستن است.
+          const worstEquity = balance + (worstPrice - open.entry) * dir * contract * open.lots - fee;
+          let callPrice = 0;
+          if (worstEquity <= callLevel) callPrice = open.entry + (dir * (callLevel - balance + fee)) / (contract * open.lots);
+          const slHit = open.sl > 0 && (dir > 0 ? lo <= open.sl : hi >= open.sl);
+          const tpHit = open.tp > 0 && (dir > 0 ? hi >= open.tp : lo <= open.tp);
+          // اگر کال پیش از حد ضرر برسد، کال اول است؛ اگر هم‌زمان با حد سود باشد، محافظه‌کارانه کال اول است.
+          const callFirst = callPrice > 0 && (!slHit || (dir > 0 ? callPrice >= open.sl : callPrice <= open.sl));
           if (inputs.InpSessionOn && inputs.InpCloseAtEnd && !inWindow(i)) {
             exit = bars.open[i];
             why = 'session';
-          } else if (open.sl > 0 && (dir > 0 ? lo <= open.sl : hi >= open.sl)) {
+          } else if (callFirst) {
+            exit = callPrice;
+            why = 'call';
+          } else if (slHit) {
             exit = open.sl;
             why = 'sl';
-          } else if (open.tp > 0 && (dir > 0 ? hi >= open.tp : lo <= open.tp)) {
+          } else if (tpHit) {
             exit = open.tp;
             why = 'tp';
-          } else if (open.margin > 0) {
-            const equity = balance + (close - open.entry) * dir * contract * open.lots - commission * open.lots;
-            if (equity <= 0 || (equity / open.margin) * 100 <= inputs.InpCallLevel) {
-              exit = close;
-              why = 'call';
-            }
           }
           if (exit > 0) {
-            const fee = commission * open.lots;
             const gross = (exit - open.entry) * dir * contract * open.lots - fee;
             balance += gross;
             if (balance > peak) peak = balance;
@@ -208,11 +218,16 @@ defineIndicator({
               balance = 0;
               dead = true;
             }
+            if (why === 'call') {
+              // کال شد: حساب دیگر معامله نمی‌کند.
+              calledAt = i;
+              dead = true;
+            }
             trades.push({ ...open, to: i, exit, why, gross, fee, day: dayOf(bars.time[i]) });
             open = null;
             continue;
           }
-          const equity = balance + (close - open.entry) * dir * contract * open.lots - commission * open.lots;
+          const equity = balance + (close - open.entry) * dir * contract * open.lots - fee;
           if (equity > peak) peak = equity;
           worst = Math.max(worst, peak > 0 ? ((peak - equity) / peak) * 100 : 100);
           continue;
@@ -275,18 +290,17 @@ defineIndicator({
           tp: tpDistance > 0 ? entry + dir * tpDistance : 0,
           slDistance,
           tpDistance,
-          margin: (entry * contract * lots) / leverage,
         };
         if (side === 'buy') buy[i] = entry;
         else sell[i] = entry;
       }
       if (pool) levels.push({ ...pool, to, day: dayOf(bars.time[to]) });
-      return { balance, worst, levels, trades, open, calls: trades.filter((t) => t.why === 'call').length };
+      return { balance, worst, levels, trades, open, calledAt, calls: calledAt >= 0 ? 1 : 0 };
     };
 
     // ---- شبیه‌سازی اصلی: بالانس پیوسته روی کل بازه ----
     const main = simulate(0, n - 1, capital);
-    const { worst, levels, trades } = main;
+    const { worst, levels, trades, calledAt } = main;
     const balance = main.balance;
     const open = main.open;
 
@@ -320,6 +334,13 @@ defineIndicator({
     const net = won - lost;
 
     // ---- شکل‌ها ----
+    const label = (time, value, text, position, color) => ({
+      kind: 'label', at: { time, value }, text, position, style: 'text', color, textColor: color, size: 11, align: 'center', bold: true, italic: false,
+    });
+    if (calledAt >= 0 && inScope(dayOf(bars.time[calledAt]))) {
+      const below = trades.some((t) => t.why === 'call' && t.side === 'buy' && t.to === calledAt);
+      drawings.push(label(bars.time[calledAt], below ? bars.low[calledAt] : bars.high[calledAt], 'کال مارجین', below ? 'below' : 'above', inputs.InpCallColor));
+    }
     if (inputs.InpShowLevels) {
       for (const level of levels) {
         if (!inScope(level.day)) continue;
@@ -396,6 +417,7 @@ defineIndicator({
       line2('کال مارجین / افت', `${calls} / ${percent(worst)}`);
       line2('خالص', signed(net), net >= 0 ? inputs.InpWonColor : inputs.InpLostColor);
       line2('بازده', percent((net / capital) * 100));
+      line2('وضعیت حساب', calledAt >= 0 ? `کال شد ${dayDate(dayOf(bars.time[calledAt]))} ${clockOf(bars.time[calledAt])}` : 'سالم', calledAt >= 0 ? inputs.InpCallColor : inputs.InpWonColor);
       line2('روز کال مارجین از سرمایهٔ اولیه', `${callDayList.length} از ${days.length}`, callDayList.length > 0 ? inputs.InpCallColor : undefined);
       if (inputs.InpFilterOn) line2('کال در بازه', `${callDaysInScope} از ${daysInScope}`, callDaysInScope > 0 ? inputs.InpCallColor : undefined);
     }

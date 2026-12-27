@@ -17,7 +17,7 @@ const make = (fn) => {
   return o;
 };
 const base = {
-  InpCapital: 1000, InpLotEvery: 1000, InpLotAmount: 0.01, InpContract: 100, InpSpread: 10, InpCommission: 5, InpLeverage: 1000, InpCallLevel: 0,
+  InpCapital: 1000, InpLotEvery: 1000, InpLotAmount: 0.01, InpContract: 100, InpSpread: 10, InpCommission: 5, InpLeverage: 1000, InpCallPercent: 50,
   InpSessionOn: false, InpConfirm: 'close', InpMaxBars: 0, InpStop: 'off', InpTarget: 'manual', InpTpPoints: 400, InpTpMultiple: 2, InpSlPoints: 200,
   InpStartHour: 0, InpStartMinute: 0, InpEndHour: 23, InpEndMinute: 59, InpCloseAtEnd: true, InpCompensate: false,
   InpFilterOn: false, InpDayFrom: 0, InpDayTo: 0, InpShowLevels: false, InpShowTrades: false, InpShowEntry: false, InpShowPips: false,
@@ -47,4 +47,43 @@ assert.equal(net(calc(buy, { InpCompensate: true, InpLotEvery: 100, InpLotAmount
 // The stats row for compensation shows in the panel.
 const cells = calc(buy, { InpCompensate: true }).drawings.find((d) => d.kind === 'table').cells;
 assert.ok(cells.some((c) => c.text === 'جبران اسپرد/کمیسیون در TP'));
+
+// ---- کال مارجین: نسبت به سرمایهٔ اولیه (۵۰٪ = ۵۰۰ دلار از ۱۰۰۰) ----
+const buyCount = (r) => r.buy.filter((v) => v !== null).length;
+const cell = (r, name) => { const c = r.drawings.find((d) => d.kind === 'table').cells; const i = c.findIndex((x) => x.text === name); return i < 0 ? undefined : c[i + 1].text; };
+const flat = { InpSpread: 0, InpCommission: 0, InpLotEvery: 1000, InpLotAmount: 1, InpStop: 'off', InpTarget: 'off' };
+const boxThen = (fn) => make((i) => (i < 10 ? [4000, 4004, 4000, 4002] : i === 10 ? [4001, 4011, 4001, 4010] : fn(i)));
+const callLabels = (r) => r.drawings.filter((d) => d.kind === 'label' && d.text === 'کال مارجین');
+
+// 1) Price falls 5 dollars on 1 lot: equity 1000 → 500 is the call. Closed at 4005, balance 500, no more trades.
+const c1 = calc(boxThen((i) => (i === 11 ? [4010, 4010, 4004, 4006] : [4006, 4020, 4005, 4019])), flat);
+assert.equal(cell(c1, 'موجودی پایان'), '500.00', 'balance stops at the call level');
+assert.equal(cell(c1, 'خالص'), '−500.00');
+assert.ok(cell(c1, 'وضعیت حساب').startsWith('کال شد'), 'status says called');
+assert.equal(buyCount(c1), 1, 'no new trade after the call');
+assert.equal(callLabels(c1).length, 1, 'call announced on the chart');
+
+// 2) Drawdown to 4008 (equity 800): above 500, no call, trade stays open.
+const c2 = calc(boxThen((i) => (i === 11 ? [4010, 4010, 4008, 4009] : [4009, 4010, 4008, 4009])), flat);
+assert.equal(cell(c2, 'وضعیت حساب'), 'سالم');
+assert.equal(callLabels(c2).length, 0);
+
+// 3) Profit first (close 4030, equity 3000), then the price falls to 4004: the drop is still measured from the
+// initial 1000, so equity 400 ≤ 500 is a call at 4005.
+const c3 = calc(boxThen((i) => (i === 11 ? [4010, 4031, 4010, 4030] : i === 12 ? [4030, 4030, 4004, 4006] : [4006, 4010, 4005, 4007])), flat);
+assert.equal(cell(c3, 'موجودی پایان'), '500.00', 'profit does not save the account; call at 4005');
+assert.ok(cell(c3, 'وضعیت حساب').startsWith('کال شد'));
+
+// 4) Sell: breakdown at 3990, price rises to 3995.5 → equity 450 ≤ 500, call at 3995.
+const sellCall = make((i) => (i < 10 ? [4000, 4004, 4000, 4002] : i === 10 ? [4000, 4000, 3989, 3990] : i === 11 ? [3990, 3995.5, 3990, 3995] : [3995, 3996, 3994, 3995]));
+const c4 = calc(sellCall, flat);
+assert.equal(cell(c4, 'موجودی پایان'), '500.00', 'sell call closes at 3995');
+assert.ok(cell(c4, 'وضعیت حساب').startsWith('کال شد'));
+
+// 5) Per-day count from the initial capital: day 1 calls, day 2 is flat → "1 از 2".
+const d1 = boxThen((i) => (i === 11 ? [4010, 4010, 4004, 4006] : [4006, 4020, 4005, 4019]));
+const d2 = make(() => [4000, 4001, 3999, 4000]);
+const shiftDay = { ...d2, time: d2.time.map((t) => t + 24 * 60 * MIN * 60) }; // +1 day
+const both = { length: 32, time: [...d1.time, ...shiftDay.time], open: [...d1.open, ...shiftDay.open], high: [...d1.high, ...shiftDay.high], low: [...d1.low, ...shiftDay.low], close: [...d1.close, ...shiftDay.close], volume: [...d1.volume, ...shiftDay.volume] };
+assert.equal(cell(calc(both, flat), 'روز کال مارجین از سرمایهٔ اولیه'), '1 از 2');
 console.log('boxBreak: all right');
