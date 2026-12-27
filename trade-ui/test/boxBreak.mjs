@@ -86,4 +86,27 @@ const d2 = make(() => [4000, 4001, 3999, 4000]);
 const shiftDay = { ...d2, time: d2.time.map((t) => t + 24 * 60 * MIN * 60) }; // +1 day
 const both = { length: 32, time: [...d1.time, ...shiftDay.time], open: [...d1.open, ...shiftDay.open], high: [...d1.high, ...shiftDay.high], low: [...d1.low, ...shiftDay.low], close: [...d1.close, ...shiftDay.close], volume: [...d1.volume, ...shiftDay.volume] };
 assert.equal(cell(calc(both, flat), 'روز کال مارجین از سرمایهٔ اولیه'), '1 از 2');
+
+// ---- افت شناور: بالانس بسته ۵۰۲، معامله بعدی شناور زیر مرز ۵۰۰ می‌رود؛ کال همان لحظه، حتی بدون رسیدن به حد ضرر ----
+// حجم ثابت ۰٫۰۱ لات (هر پوینت = ۱ دلار). معامله اول با ضرر ۴۹۸ بسته می‌شود.
+const floatBase = { InpLotEvery: 100000, InpLotAmount: 0.01, InpStop: 'manual', InpSlPoints: 49800, InpTarget: 'manual', InpTpPoints: 100000 };
+const floatRows = (tail) => make((i) => {
+  if (i < 10) return [4000, 4004, 4000, 4002];
+  if (i === 10) return [4001, 4011, 4001, 4010]; // buy 4010, SL 3512
+  if (i === 11) return [4010, 4010, 3512, 3512]; // SL: balance 502
+  if (i === 12) return [3512, 3513, 3511, 3512]; // new pool
+  if (i === 13) return [4010, 4015, 4010, 4015]; // buy 4015, SL 3517, TP 5015
+  return tail[i - 14];
+});
+// 6) Floating down to 4005 (equity 492): call at 4013 (equity 500), before the stop at 3517 and far from the target.
+const f6 = calc(floatRows([[4015, 4015, 4005, 4006], [4006, 5020, 4006, 5015], [5015, 5020, 5015, 5015]]), floatBase);
+assert.equal(cell(f6, 'موجودی پایان'), '500.00', 'called on floating loss at the call level');
+assert.ok(cell(f6, 'وضعیت حساب').startsWith('کال شد'));
+assert.equal(callLabels(f6).length, 1);
+assert.equal(callLabels(f6)[0].at.value, 4005, 'the call label sits on the candle that reached it');
+assert.equal(buyCount(f6), 2, 'no trade after the call');
+// 7) Floating down only to 4013.5 (equity 500.5, above the call): no call, the target is reached.
+const f7 = calc(floatRows([[4015, 4015, 4013.5, 4015], [4015, 5020, 4015, 5015], [5015, 5020, 5015, 5015]]), floatBase);
+assert.equal(cell(f7, 'وضعیت حساب'), 'سالم', 'no call above the level');
+assert.equal(cell(f7, 'موجودی پایان'), '1,501.90', 'target reached: 502 + 1000, less spread 0.10 and two commissions of 0.05');
 console.log('boxBreak: all right');
