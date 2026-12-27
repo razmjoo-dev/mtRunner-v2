@@ -1,6 +1,7 @@
-// ⚠️ این کد از اپ حذف شده است و کامل نیست: با پیش‌فرض‌های فعلی برای نمادهای غیرطلا
-// (اندازهٔ قرارداد ۱۰۰٬۰۰۰ و سرمایهٔ ۱٬۰۰۰) حجم محاسبه‌شده صفر می‌شود و معامله‌ای ساخته نمی‌شود.
-// برای بک‌تست و شبیه‌سازی، اندازهٔ قرارداد نماد را درست وارد کنید یا حجم را ثابت بگذارید.
+// ⚠️ این کد از اپ حذف شده است و فقط برای مطالعه و کپی دستی است.
+// اصلاح محاسبات: اندازهٔ قرارداد پیش‌فرض طلا ۱۰۰ اونس است (نه ۱۰۰٬۰۰۰ فارکس). با ۰٫۰۱ لات طلا،
+// هر ۱ دلار حرکت قیمت = ۱ دلار سود یا زیان است؛ مارجین = قیمت × ۱۰۰ × لات ÷ اهرم.
+// نماد: طلا (XAUUSD) دو رقم اعشار دارد؛ پوینت = ۰٫۰۱ (رقم دوم) و پیپ = ۰٫۱ (رقم اول).
 // سقف‌شکن جعبه — Box Break
 //
 // روی کندلی که قیمت روی آن ایستاده، از سقف و کفش دو خط کشیده می‌شود. اولین بسته‌شدنی که از یکی از
@@ -27,7 +28,7 @@ defineIndicator({
     // سرمایه و حجم
     InpCapital: { default: 1000, kind: 'number', min: 1, label: 'سرمایهٔ اولیه (دلار)' },
     InpLotPer100: { default: 0.01, kind: 'number', min: 0.001, step: 0.001, label: 'لات به ازای هر ۱۰۰ دلار' },
-    InpContract: { default: 100000, kind: 'number', min: 1, label: 'اندازهٔ قرارداد (واحد در یک لات)' },
+    InpContract: { default: 100, kind: 'number', min: 1, label: 'اندازهٔ قرارداد (طلا ۱۰۰ اونس؛ فارکس ۱۰۰٬۰۰۰)' },
     InpLeverage: { default: 100, kind: 'int', min: 1, max: 1000, label: 'اهرم' },
     InpCallLevel: { default: 50, kind: 'number', min: 0, max: 100, label: 'کال مارجین (٪ سطح مارجین)' },
     // شکست
@@ -60,8 +61,8 @@ defineIndicator({
       label: 'حد سود',
     },
     InpTpMultiple: { default: 2, kind: 'number', min: 0, label: 'ضریب حد سود' },
-    InpSlPoints: { default: 200, kind: 'number', min: 0, label: 'حد ضرر دستی (پوینت)' },
-    InpTpPoints: { default: 400, kind: 'number', min: 0, label: 'حد سود دستی (پوینت)' },
+    InpSlPoints: { default: 200, kind: 'number', min: 0, label: 'حد ضرر دستی (پوینت؛ طلا: ۲۰۰ = ۲ دلار)' },
+    InpTpPoints: { default: 400, kind: 'number', min: 0, label: 'حد سود دستی (پوینت؛ طلا: ۴۰۰ = ۴ دلار)' },
     // نمایش
     InpShowLevels: { default: true, label: 'خطوط سقف و کف' },
     InpShowTrades: { default: true, label: 'خط معامله‌ها' },
