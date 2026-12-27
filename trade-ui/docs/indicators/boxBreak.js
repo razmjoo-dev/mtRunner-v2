@@ -47,7 +47,8 @@ defineIndicator({
     InpLotAmount: { default: 0.01, kind: 'number', min: 0.01, step: 0.01, label: 'حجم: به ازای آن مقدار، چند لات' },
     InpContract: { default: 100, kind: 'number', min: 1, label: 'اندازهٔ قرارداد (طلا ۱۰۰ اونس؛ فارکس ۱۰۰٬۰۰۰)' },
     InpSpread: { default: 0, kind: 'number', min: 0, label: 'اسپرد (پوینت؛ طلا: ۱۰ = ۰٫۱ دلار)' },
-    InpCommission: { default: 0, kind: 'number', min: 0, label: 'کمیسیون به ازای هر لات (دلار، رفت و برگشت)' },
+    InpCommission: { default: 0, kind: 'number', min: 0, label: 'کمیسیون به ازای هر لات (دلار؛ کل رفت و برگشت، یک بار کسر می‌شود)' },
+    InpCompensate: { default: false, label: 'جبران اسپرد و کمیسیون در حد سود' },
     InpLeverage: { default: 100, kind: 'int', min: 1, max: 1000, label: 'اهرم' },
     InpCallLevel: { default: 50, kind: 'number', min: 0, max: 100, label: 'کال مارجین (٪ سطح مارجین)' },
     // بازهٔ معاملات (وقت ایران)
@@ -261,7 +262,10 @@ defineIndicator({
         if (lots < STEP) continue;
         const dir = side === 'buy' ? 1 : -1;
         const slDistance = inputs.InpStop === 'manual' ? inputs.InpSlPoints * point : inputs.InpStop === 'auto' ? range : 0;
-        const tpDistance = inputs.InpTarget === 'manual' ? inputs.InpTpPoints * point : inputs.InpTarget === 'auto' ? range * inputs.InpTpMultiple : 0;
+        const tpBase = inputs.InpTarget === 'manual' ? inputs.InpTpPoints * point : inputs.InpTarget === 'auto' ? range * inputs.InpTpMultiple : 0;
+        // جبران: حد سود به اندازهٔ کمیسیون (به ازای این حجم) دورتر می‌شود. اسپرد خودش در قیمت ورود است
+        // (خرید با اسک باز می‌شود و فروش با ask بسته می‌شود)، پس دوباره اضافه نمی‌شود.
+        const tpDistance = tpBase > 0 ? tpBase + (inputs.InpCompensate ? commission / contract : 0) : 0;
         open = {
           side,
           bar: i,
@@ -403,6 +407,7 @@ defineIndicator({
       line2('روز معاملاتی کل', String(allDays.size));
       line2('ساعت معامله', inputs.InpSessionOn ? `${clock(count(inputs.InpStartHour, 23), count(inputs.InpStartMinute, 59))} تا ${clock(count(inputs.InpEndHour, 23), count(inputs.InpEndMinute, 59))}` : 'همهٔ روز');
       line2('حجم', `${perStep} لات به ازای ${every} دلار`);
+      line2('جبران اسپرد/کمیسیون در TP', inputs.InpCompensate ? 'روشن' : 'خاموش', inputs.InpCompensate ? inputs.InpWonColor : '#97a0ae');
     }
     drawings.push({
       kind: 'table',

@@ -6,7 +6,7 @@
   "description": "The app's own trading screen: a TradeCanvas chart, JavaScript indicators and trading, over a hidden MetaTrader 5.",
   "scripts": {
     "build": "tsc --noEmit && vite build",
-    "test": "node test/clock.mjs && node test/archive.mjs"
+    "test": "node test/clock.mjs && node test/archive.mjs && node test/boxBreak.mjs"
   },
   "dependencies": {
     "@codemirror/lang-javascript": "6.2.5",
