@@ -24,7 +24,7 @@ const LOOK = 'mt5:look';
 const market = new Market();
 const library = new Library();
 const root = document.getElementById('app')!;
-const connect = new ConnectScreen(market);
+const connect = new ConnectScreen(market, () => goOffline());
 put(root, connect.el);
 
 /** What of the page itself is kept: the bar open, the crosshair on. */
@@ -143,6 +143,12 @@ function pictureSheet(): void {
 }
 
 function accountSheet(): void {
+  if (market.offline) {
+    void confirmSheet('حالت آفلاین', 'از داده‌های ذخیره‌شده نمودار کار می‌کنید و معامله‌ای ممکن نیست. به صفحهٔ ورود برگردید؟', 'خروج از آفلاین').then((yes) => {
+      if (yes) location.reload();
+    });
+    return;
+  }
   const facts = h('div', { class: 'list' });
   const draw = () => {
     const account = market.live?.account;
@@ -191,6 +197,7 @@ function clockText(): string {
 }
 
 function status(): string {
+  if (market.offline) return 'آفلاین: داده‌های ذخیره‌شده، بدون معامله';
   if (!market.live) return market.state.phase === 'stopped' ? 'متاتریدر متوقف است.' : 'در انتظار متاتریدر…';
   if (!market.live.connected) return 'ارتباط با سرور بروکر قطع است.';
   return market.live.trading ? `معامله ممکن نیست: ${market.live.trading}` : 'متصل';
@@ -215,12 +222,18 @@ function readView(known: (symbol: string) => boolean): WidgetGridLayoutContent |
   }
 }
 
-/** Builds the charts once MetaTrader is connected and its symbols are known. */
+/** The charts from the data kept on the phone: no MetaTrader, no bridge. */
+function goOffline(): void {
+  market.goOffline(true);
+  void build();
+}
+
+/** Builds the charts once MetaTrader is connected and its symbols are known, or offline from the saved data. */
 async function build(): Promise<void> {
   building = true;
   try {
     const [symbols] = await Promise.all([market.loadSymbols(), library.loadAll()]);
-    if (symbols.length === 0) throw new Error('بروکر هیچ نمادی نداده است.');
+    if (symbols.length === 0) throw new Error(market.offline ? 'هنوز داده‌ای روی دستگاه ذخیره نشده. اول با متاتریدر داده ذخیره کنید.' : 'بروکر هیچ نمادی نداده است.');
     const view = readView((name) => symbols.some((s) => s.name === name));
     const first = (view?.cells as Cell[] | undefined)?.[0];
     const watched = symbols.filter((s) => s.watched);
@@ -279,6 +292,7 @@ async function build(): Promise<void> {
     charts.clear();
     library.charts.clear();
     put(root, connect.el);
+    market.goOffline(false);
     setTimeout(() => (building = false, refresh()), 5000);
     return;
   }
@@ -407,8 +421,8 @@ function drawButtons(): void {
 let account = '';
 function refresh(): void {
   const live = market.live;
-  if (!grid && !building && live?.connected) void build();
-  if (grid && market.state.phase === 'stopped') return void location.reload();
+  if (!grid && !building && (live?.connected || market.offline)) void build();
+  if (grid && !market.offline && market.state.phase === 'stopped') return void location.reload();
   if (!grid || !keeping) return;
   // Another account: other symbols, other rules.
   const now = live?.connected ? `${live.account.login}@${live.account.server}` : account;

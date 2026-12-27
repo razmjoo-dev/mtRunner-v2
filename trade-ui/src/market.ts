@@ -1,6 +1,7 @@
 import type { DataFeed, FeedSubscriber, OHLCBar, SymbolInfo, TimeFrame } from '@tradecanvas/chart';
 import { BrokerClock } from './clock';
 import { native, type NativeState, EMPTY_STATE } from './native';
+import * as archive from './archive';
 
 /** A bar as the expert advisor writes it: time in seconds, open, high, low, close, tick volume. */
 type RawBar = [number, number, number, number, number, number];
@@ -153,6 +154,8 @@ export class Market {
   /** Bars of other timeframes the indicators read, by `symbol|timeframe`, kept live. */
   private readonly reads = new Map<string, { symbol: string; timeframe: TimeFrame }>();
   private lastLive = 0;
+  /** Working from the data kept on the phone, with no MetaTrader: nothing is sent, nothing is traded. */
+  offline = false;
   private watched = '';
   private shown: readonly string[] = [];
 
@@ -172,6 +175,12 @@ export class Market {
 
   private tell(): void {
     for (const listener of this.listeners) listener();
+  }
+
+  /** Offline on or off. */
+  goOffline(on: boolean): void {
+    this.offline = on;
+    this.tell();
   }
 
   /** The expert advisor answers. */
@@ -271,6 +280,7 @@ export class Market {
   }
 
   async bars(symbol: string, timeframe: TimeFrame, count: number, before?: number): Promise<OHLCBar[]> {
+    if (this.offline) return archive.bars(symbol, timeframe, count, before);
     const name = TIMEFRAMES[timeframe];
     const until = before === undefined ? undefined : Math.floor(before / 1000);
     const answer = await native.request<{ bars: RawBar[] }>(
@@ -281,6 +291,7 @@ export class Market {
   }
 
   async loadSymbols(): Promise<SymbolRow[]> {
+    if (this.offline) return (this.symbols = await archive.symbols());
     const answer = await native.request<{ symbols: [string, string, string, number][] }>({ op: 'symbols' }, 45_000);
     this.symbols = answer.symbols.map(([name, description, path, watched]) => ({ name, description, path, watched: watched === 1 })).filter((row) => row.name !== 'BRIDGE');
     return this.symbols;
@@ -289,6 +300,12 @@ export class Market {
   async spec(symbol: string): Promise<SymbolSpec> {
     const known = this.specs.get(symbol);
     if (known) return known;
+    if (this.offline) {
+      const saved = await archive.spec(symbol);
+      if (!saved) throw new Error(`${symbol} در داده‌های ذخیره‌شده نیست.`);
+      this.specs.set(symbol, saved);
+      return saved;
+    }
     const spec = await native.request<SymbolSpec>({ op: 'symbol', symbol });
     this.specs.set(symbol, spec);
     return spec;
@@ -320,6 +337,8 @@ export class Market {
 
   /** Waits until the broker's clock is known: the bars cannot be put in time before. */
   async knowClock(symbols: readonly string[]): Promise<void> {
+    // The saved bars are already in the phone's time: no broker clock to wait for.
+    if (this.offline) return;
     if (this.clock.offset === null) this.setShown(symbols.map((symbol) => ({ symbol, reads: [] })));
     for (let i = 0; i < 60 && this.clock.offset === null; i++) await new Promise((done) => setTimeout(done, 250));
   }
