@@ -2,28 +2,38 @@
 // طلا (XAUUSD): اندازهٔ قرارداد ۱۰۰ اونس، پوینت ۰٫۰۱ (رقم دوم)، پیپ ۰٫۱ (رقم اول = ۱۰ پوینت).
 // با ۰٫۰۱ لات طلا (۱ اونس) هر ۱ دلار حرکت = ۱ دلار سود یا زیان؛ مارجین = قیمت × ۱۰۰ × لات ÷ اهرم.
 //
-// سقف‌شکن جعبه — Box Break (نسخهٔ ۲)
+// سقف‌شکن جعبه — Box Break (نسخهٔ ۳)
 //
 // روی کندلی که قیمت روی آن ایستاده، از سقف و کف دو خط کشیده می‌شود. اولین بسته‌شدنی که از یکی از
 // دو خط بیرون بزند، در همان جهت یک معامله باز می‌کند و خط دیگر کنار گذاشته می‌شود. حد ضرر به اندازهٔ
-// ارتفاع همان کندل (یا فاصلهٔ دستی) و حد سود ضریبی از آن. هر لحظه یک معامله باز است؛ حجم با موجودی
-// جلو می‌رود و وقتی مارجین تمام شود حساب کال می‌شود.
+// ارتفاع همان کندل (یا فاصلهٔ دستی) و حد سود ضریبی از آن. هر لحظه یک معامله باز است.
 //
-// هر معامله دو خط رنگی دارد: خط سبز در حد سود و خط قرمز در حد ضرر، بدون متن، ثابت روی همان کندل‌ها.
-// آمار و معامله‌ها را می‌شود به چند روز خاص فیلتر کرد (روز پیش، مثلاً «۹» یا «۱۳ تا ۱۷»).
-// دو دکمه، جدول آمار و پنل فیلتر را باز و بسته می‌کنند؛ هر دو زیر هم، در یک جدول گوشهٔ بالا-راست. هیچ سقف تعداد خطی وجود ندارد.
+// حجم: به ازای هر «X دلار بالانس» به اندازهٔ «Y لات» (مثلاً هر ۵۰ دلار، ۰٫۰۱ لات). با بالانس بیشتر حجم بیشتر می‌شود.
+// بازهٔ معاملات: ساعت شروع و پایان به وقت ایران. معامله فقط در این بازه باز می‌شود؛ با «بستن در پایان بازه»
+// معاملهٔ باز در لحظهٔ پایان بازه، با قیمت باز شدن کندل بعدی بسته می‌شود.
+//
+// دو شبیه‌سازی: (۱) کل بازه با بالانس پیوسته (سود و زیان روزهای قبل و بعد اثر دارد) برای آمار و نمودار؛
+// (۲) هر روز معاملاتی جدا از سرمایهٔ اولیه، بدون توجه به روزهای دیگر، تا معلوم شود با سرمایهٔ اولیه
+// در چند روز کال مارجین می‌شویم.
+//
+// خطوط حد ضرر (قرمز) و حد سود (سبز) بدون متن کشیده می‌شوند. دو دکمه، جدول آمار و پنل فیلتر را باز
+// و بسته می‌کنند؛ هر دو زیر هم در یک جدول گوشهٔ بالا-راست. هیچ سقف تعداد خطی وجود ندارد.
 
 const STEP = 0.01;
 const DAY = 86400000;
+const MINUTE = 60000;
 /** ساعت ایران (+۰۳:۳۰): روز معاملاتی همان روز ساعت ایران است. */
 const IRAN = 12600000;
 
 const dayOf = (time) => Math.floor((time + IRAN) / DAY);
+/** دقیقهٔ روز به وقت ایران (۰ تا ۱۴۳۹). */
+const minuteOf = (time) => Math.floor((((time + IRAN) % DAY) + DAY) % DAY / MINUTE);
 const dayDate = (day) => new Date(day * DAY).toISOString().slice(0, 10);
 const money = (value) => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const percent = (value) => `${value.toFixed(1)}%`;
 const signed = (value) => `${value >= 0 ? '+' : '−'}${money(Math.abs(value))}`;
 const count = (value, most) => Math.max(0, Math.min(most, Math.floor(Number(value) || 0)));
+const clock = (hour, minute) => `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 
 defineIndicator({
   id: 'boxBreak',
@@ -33,12 +43,20 @@ defineIndicator({
   inputs: {
     // سرمایه و حجم
     InpCapital: { default: 1000, kind: 'number', min: 1, label: 'سرمایهٔ اولیه (دلار)' },
-    InpLotPer100: { default: 0.01, kind: 'number', min: 0.001, step: 0.001, label: 'لات به ازای هر ۱۰۰ دلار' },
+    InpLotEvery: { default: 100, kind: 'number', min: 1, label: 'حجم: هر چند دلار بالانس' },
+    InpLotAmount: { default: 0.01, kind: 'number', min: 0.01, step: 0.01, label: 'حجم: به ازای آن مقدار، چند لات' },
     InpContract: { default: 100, kind: 'number', min: 1, label: 'اندازهٔ قرارداد (طلا ۱۰۰ اونس؛ فارکس ۱۰۰٬۰۰۰)' },
     InpSpread: { default: 0, kind: 'number', min: 0, label: 'اسپرد (پوینت؛ طلا: ۱۰ = ۰٫۱ دلار)' },
     InpCommission: { default: 0, kind: 'number', min: 0, label: 'کمیسیون به ازای هر لات (دلار، رفت و برگشت)' },
     InpLeverage: { default: 100, kind: 'int', min: 1, max: 1000, label: 'اهرم' },
     InpCallLevel: { default: 50, kind: 'number', min: 0, max: 100, label: 'کال مارجین (٪ سطح مارجین)' },
+    // بازهٔ معاملات (وقت ایران)
+    InpSessionOn: { default: false, label: 'محدود کردن ساعت معامله' },
+    InpStartHour: { default: 0, kind: 'int', min: 0, max: 23, label: 'شروع معامله: ساعت' },
+    InpStartMinute: { default: 0, kind: 'int', min: 0, max: 59, label: 'شروع معامله: دقیقه' },
+    InpEndHour: { default: 23, kind: 'int', min: 0, max: 23, label: 'پایان معامله: ساعت' },
+    InpEndMinute: { default: 59, kind: 'int', min: 0, max: 59, label: 'پایان معامله: دقیقه' },
+    InpCloseAtEnd: { default: true, label: 'بستن معامله باز در پایان بازه' },
     // شکست
     InpConfirm: {
       default: 'close',
@@ -112,132 +130,167 @@ defineIndicator({
     const contract = Math.max(1, inputs.InpContract);
     const leverage = Math.max(1, inputs.InpLeverage);
     const capital = Math.max(1, inputs.InpCapital);
-    const onStep = (lots) => Math.round(lots * 100) / 100;
     // اسپرد: قیمت کندل‌ها «بید» است. خرید با «اسک» باز می‌شود (بید + اسپرد)؛ فروش که با بید باز می‌شود،
     // با اسک بسته می‌شود، پس حد ضرر و حد سود فروش وقتی زده می‌شوند که سقف و کف اسک به سطح برسد.
     const spread = Math.max(0, inputs.InpSpread) * point;
     const commission = Math.max(0, inputs.InpCommission);
+    const every = Math.max(1, inputs.InpLotEvery);
+    const perStep = Math.max(STEP, inputs.InpLotAmount);
 
-    let balance = capital;
-    let peak = capital;
-    let worst = 0;
-    let dead = false;
-    let open = null;
-    let pool = null;
-    const levels = [];
-    const trades = [];
-
-    /** حجمی که به موجودی می‌خورد و با مارجین جواب می‌دهد؛ ۰ یعنی با این موجودی نمی‌شود معامله کرد. */
-    const lotsFor = (available, price) => {
-      let lots = Math.floor((Math.max(0, available) / 100) * inputs.InpLotPer100 / STEP + 1e-9) * STEP;
-      if (lots < STEP) lots = STEP;
-      const most = Math.floor((Math.max(0, available) * leverage) / (price * contract) / STEP + 1e-9) * STEP;
-      return onStep(Math.min(lots, most));
+    // بازهٔ معاملات بر حسب دقیقهٔ روز به وقت ایران.
+    const startAt = count(inputs.InpStartHour, 23) * 60 + count(inputs.InpStartMinute, 59);
+    const endAt = count(inputs.InpEndHour, 23) * 60 + count(inputs.InpEndMinute, 59);
+    const inWindow = (i) => {
+      if (!inputs.InpSessionOn) return true;
+      const m = minuteOf(bars.time[i]);
+      // بازهٔ شبانه (مثلاً ۲۲ تا ۰۲) هم درست کار می‌کند.
+      return startAt <= endAt ? m >= startAt && m <= endAt : m >= startAt || m <= endAt;
     };
 
-    for (let i = 1; i < n; i++) {
-      const high = bars.high[i];
-      const low = bars.low[i];
-      const close = bars.close[i];
+    /** حجم: به ازای هر «هر چند دلار» بالانس، «چند لات»؛ با مارجین سقف می‌خورد. */
+    const lotsFor = (available, price) => {
+      const blocks = Math.floor(Math.max(0, available) / every + 1e-9);
+      let lots = Math.max(STEP, Math.floor((blocks * perStep) / STEP + 1e-9) * STEP);
+      const most = Math.floor((Math.max(0, available) * leverage) / (price * contract) / STEP + 1e-9) * STEP;
+      return Math.round(Math.min(lots, most) * 100) / 100;
+    };
 
-      // ۱) معاملهٔ باز: حد ضرر، حد سود، یا کال مارجین.
-      if (open) {
-        const dir = open.side === 'buy' ? 1 : -1;
-        let exit = 0;
-        let why = '';
-        const hi = dir < 0 ? high + spread : high;
-        const lo = dir < 0 ? low + spread : low;
-        if (open.sl > 0 && (dir > 0 ? lo <= open.sl : hi >= open.sl)) {
-          exit = open.sl;
-          why = 'sl';
-        } else if (open.tp > 0 && (dir > 0 ? hi >= open.tp : lo <= open.tp)) {
-          exit = open.tp;
-          why = 'tp';
-        } else if (open.margin > 0) {
+    /**
+     * شبیه‌سازی از کندل from (سطح از آن ساخته می‌شود) تا کندل to، با سرمایهٔ balance0.
+     * همان قاعده‌ها برای هر بار اجرا؛ فقط نقطهٔ شروع و سرمایه فرق می‌کند.
+     */
+    const simulate = (from, to, balance0) => {
+      let balance = balance0;
+      let peak = balance0;
+      let worst = 0;
+      let dead = false;
+      let open = null;
+      let pool = null;
+      const levels = [];
+      const trades = [];
+
+      for (let i = from + 1; i <= to; i++) {
+        const high = bars.high[i];
+        const low = bars.low[i];
+        const close = bars.close[i];
+
+        // ۱) معاملهٔ باز: پایان بازه، حد ضرر، حد سود، یا کال مارجین.
+        if (open) {
+          const dir = open.side === 'buy' ? 1 : -1;
+          let exit = 0;
+          let why = '';
+          const hi = dir < 0 ? high + spread : high;
+          const lo = dir < 0 ? low + spread : low;
+          if (inputs.InpSessionOn && inputs.InpCloseAtEnd && !inWindow(i)) {
+            exit = bars.open[i];
+            why = 'session';
+          } else if (open.sl > 0 && (dir > 0 ? lo <= open.sl : hi >= open.sl)) {
+            exit = open.sl;
+            why = 'sl';
+          } else if (open.tp > 0 && (dir > 0 ? hi >= open.tp : lo <= open.tp)) {
+            exit = open.tp;
+            why = 'tp';
+          } else if (open.margin > 0) {
+            const equity = balance + (close - open.entry) * dir * contract * open.lots - commission * open.lots;
+            if (equity <= 0 || (equity / open.margin) * 100 <= inputs.InpCallLevel) {
+              exit = close;
+              why = 'call';
+            }
+          }
+          if (exit > 0) {
+            const fee = commission * open.lots;
+            const gross = (exit - open.entry) * dir * contract * open.lots - fee;
+            balance += gross;
+            if (balance > peak) peak = balance;
+            worst = Math.max(worst, peak > 0 ? ((peak - balance) / peak) * 100 : 100);
+            if (balance <= 0) {
+              balance = 0;
+              dead = true;
+            }
+            trades.push({ ...open, to: i, exit, why, gross, fee, day: dayOf(bars.time[i]) });
+            open = null;
+            continue;
+          }
           const equity = balance + (close - open.entry) * dir * contract * open.lots - commission * open.lots;
-          if (equity <= 0 || (equity / open.margin) * 100 <= inputs.InpCallLevel) {
-            exit = close;
-            why = 'call';
-          }
-        }
-        if (exit > 0) {
-          const fee = commission * open.lots;
-          const gross = (exit - open.entry) * dir * contract * open.lots - fee;
-          balance += gross;
-          if (balance > peak) peak = balance;
-          worst = Math.max(worst, peak > 0 ? ((peak - balance) / peak) * 100 : 100);
-          if (balance <= 0) {
-            balance = 0;
-            dead = true;
-          }
-          trades.push({ ...open, to: i, exit, why, gross, fee, day: dayOf(bars.time[i]) });
-          open = null;
+          if (equity > peak) peak = equity;
+          worst = Math.max(worst, peak > 0 ? ((peak - equity) / peak) * 100 : 100);
           continue;
         }
-        const equity = balance + (close - open.entry) * dir * contract * open.lots - commission * open.lots;
-        if (equity > peak) peak = equity;
-        worst = Math.max(worst, peak > 0 ? ((peak - equity) / peak) * 100 : 100);
-        continue;
-      }
 
-      // ۲) بی‌معامله: اگر سطحی نیست، از کندل قبلی ساخته می‌شود.
-      if (!pool) pool = { from: i - 1, high: bars.high[i - 1], low: bars.low[i - 1] };
+        // ۲) بی‌معامله: اگر سطحی نیست، از کندل قبلی ساخته می‌شود.
+        if (!pool) pool = { from: i - 1, high: bars.high[i - 1], low: bars.low[i - 1] };
+        // بیرون از بازهٔ معاملات، جعبه ساخته می‌شود ولی شکست معامله نمی‌سازد.
+        if (!inWindow(i)) continue;
 
-      // ۳) عبور از یکی از دو سطح.
-      let side = null;
-      let entry = 0;
-      if (inputs.InpConfirm === 'touch') {
-        const up = high >= pool.high;
-        const down = low <= pool.low;
-        if (up && down) side = close >= bars.open[i] ? 'buy' : 'sell';
-        else if (up) side = 'buy';
-        else if (down) side = 'sell';
-        entry = side === 'buy' ? pool.high : side === 'sell' ? pool.low : 0;
-      } else if (close > pool.high) {
-        side = 'buy';
-        entry = close;
-      } else if (close < pool.low) {
-        side = 'sell';
-        entry = close;
-      }
-
-      if (!side) {
-        // بین دو سطح: هیچ معامله‌ای ساخته نمی‌شود.
-        if (inputs.InpMaxBars > 0 && i - pool.from >= inputs.InpMaxBars) {
-          levels.push({ ...pool, to: i, day: dayOf(bars.time[i]) });
-          pool = null;
+        // ۳) عبور از یکی از دو سطح.
+        let side = null;
+        let entry = 0;
+        if (inputs.InpConfirm === 'touch') {
+          const up = high >= pool.high;
+          const down = low <= pool.low;
+          if (up && down) side = close >= bars.open[i] ? 'buy' : 'sell';
+          else if (up) side = 'buy';
+          else if (down) side = 'sell';
+          entry = side === 'buy' ? pool.high : side === 'sell' ? pool.low : 0;
+        } else if (close > pool.high) {
+          side = 'buy';
+          entry = close;
+        } else if (close < pool.low) {
+          side = 'sell';
+          entry = close;
         }
-        continue;
+
+        if (!side) {
+          // بین دو سطح: هیچ معامله‌ای ساخته نمی‌شود.
+          if (inputs.InpMaxBars > 0 && i - pool.from >= inputs.InpMaxBars) {
+            levels.push({ ...pool, to: i, day: dayOf(bars.time[i]) });
+            pool = null;
+          }
+          continue;
+        }
+
+        // سطحی که شکست، تا همین کندل کشیده می‌شود و سطح دیگر کنار می‌رود.
+        levels.push({ ...pool, to: i, day: dayOf(bars.time[i]) });
+        const range = pool.high - pool.low;
+        pool = null;
+
+        if (dead) continue;
+        // خرید با اسک باز می‌شود: حد ضرر و حد سود و حجم از همان قیمت حساب می‌شوند.
+        if (side === 'buy') entry += spread;
+        const lots = lotsFor(balance, entry);
+        if (lots < STEP) continue;
+        const dir = side === 'buy' ? 1 : -1;
+        const slDistance = inputs.InpStop === 'manual' ? inputs.InpSlPoints * point : inputs.InpStop === 'auto' ? range : 0;
+        const tpDistance = inputs.InpTarget === 'manual' ? inputs.InpTpPoints * point : inputs.InpTarget === 'auto' ? range * inputs.InpTpMultiple : 0;
+        open = {
+          side,
+          bar: i,
+          entry,
+          lots,
+          sl: slDistance > 0 ? entry - dir * slDistance : 0,
+          tp: tpDistance > 0 ? entry + dir * tpDistance : 0,
+          slDistance,
+          tpDistance,
+          margin: (entry * contract * lots) / leverage,
+        };
+        if (side === 'buy') buy[i] = entry;
+        else sell[i] = entry;
       }
+      if (pool) levels.push({ ...pool, to, day: dayOf(bars.time[to]) });
+      return { balance, worst, levels, trades, open, calls: trades.filter((t) => t.why === 'call').length };
+    };
 
-      // سطحی که شکست، تا همین کندل کشیده می‌شود و سطح دیگر کنار می‌رود.
-      levels.push({ ...pool, to: i, day: dayOf(bars.time[i]) });
-      const range = pool.high - pool.low;
-      pool = null;
+    // ---- شبیه‌سازی اصلی: بالانس پیوسته روی کل بازه ----
+    const main = simulate(0, n - 1, capital);
+    const { worst, levels, trades } = main;
+    const balance = main.balance;
+    const open = main.open;
 
-      if (dead) continue;
-      // خرید با اسک باز می‌شود: حد ضرر و حد سود و حجم از همان قیمت حساب می‌شوند.
-      if (side === 'buy') entry += spread;
-      const lots = lotsFor(balance, entry);
-      if (lots < STEP) continue;
-      const dir = side === 'buy' ? 1 : -1;
-      const slDistance = inputs.InpStop === 'manual' ? inputs.InpSlPoints * point : inputs.InpStop === 'auto' ? range : 0;
-      const tpDistance = inputs.InpTarget === 'manual' ? inputs.InpTpPoints * point : inputs.InpTarget === 'auto' ? range * inputs.InpTpMultiple : 0;
-      open = {
-        side,
-        bar: i,
-        entry,
-        lots,
-        sl: slDistance > 0 ? entry - dir * slDistance : 0,
-        tp: tpDistance > 0 ? entry + dir * tpDistance : 0,
-        slDistance,
-        tpDistance,
-        margin: (entry * contract * lots) / leverage,
-      };
-      if (side === 'buy') buy[i] = entry;
-      else sell[i] = entry;
-    }
-    if (pool) levels.push({ ...pool, to: n - 1, day: dayOf(bars.time[n - 1]) });
+    // ---- شبیه‌سازی هر روز جدا، از سرمایهٔ اولیه: چند روز کال مارجین می‌شویم ----
+    const dayStarts = [];
+    for (let i = 0; i < n; i++) if (i === 0 || dayOf(bars.time[i]) !== dayOf(bars.time[i - 1])) dayStarts.push(i);
+    const days = dayStarts.map((s, k) => ({ first: s, last: (k + 1 < dayStarts.length ? dayStarts[k + 1] : n) - 1, day: dayOf(bars.time[s]) }));
+    const callDayList = days.filter((d) => simulate(d.first, d.last, capital).calls > 0).map((d) => d.day);
 
     // ---- فیلتر روز ----
     const last = dayOf(bars.time[n - 1]);
@@ -248,10 +301,11 @@ defineIndicator({
     const inScope = (day) => !inputs.InpFilterOn || (day >= dayLow && day <= dayHigh);
     const scopeText = Math.min(near, far) === Math.max(near, far) ? `${near} روز پیش` : `${Math.max(near, far)} تا ${Math.min(near, far)} روز پیش`;
 
-    const closed = trades;
-    const shown = closed.filter((t) => inScope(t.day));
-    const allDays = new Set(closed.map((t) => t.day));
+    const shown = trades.filter((t) => inScope(t.day));
+    const allDays = new Set(trades.map((t) => t.day));
     const scopeDays = new Set(shown.map((t) => t.day));
+    const daysInScope = days.filter((d) => inScope(d.day)).length;
+    const callDaysInScope = callDayList.filter((day) => inScope(day)).length;
 
     // ---- آمار (فقط بازهٔ انتخاب‌شده، یا همه) ----
     const wins = shown.filter((t) => t.gross >= 0);
@@ -262,7 +316,6 @@ defineIndicator({
     const net = won - lost;
 
     // ---- شکل‌ها ----
-    // هر برچسب جدا و ثابت روی یک کندل است: TP سبز بالای سقف کندل خروج، SL قرمز زیر کف آن، و سود یا زیان بالا یا زیر کندل ورود.
     if (inputs.InpShowLevels) {
       for (const level of levels) {
         if (!inScope(level.day)) continue;
@@ -301,7 +354,7 @@ defineIndicator({
       if (inputs.InpShowPips) pipLines(trade.bar, trade.to, trade.sl, trade.tp, trade.slDistance, trade.tpDistance);
     }
 
-    // معاملهٔ باز: خط تا آخرین کندل و برچسب‌ها روی همان کندل‌ها.
+    // معاملهٔ باز: خط تا آخرین کندل.
     if (open && inScope(dayOf(bars.time[open.bar]))) {
       const lastClose = bars.close[n - 1];
       const dir = open.side === 'buy' ? 1 : -1;
@@ -339,14 +392,17 @@ defineIndicator({
       line2('کال مارجین / افت', `${calls} / ${percent(worst)}`);
       line2('خالص', signed(net), net >= 0 ? inputs.InpWonColor : inputs.InpLostColor);
       line2('بازده', percent((net / capital) * 100));
+      line2('روز کال مارجین از سرمایهٔ اولیه', `${callDayList.length} از ${days.length}`, callDayList.length > 0 ? inputs.InpCallColor : undefined);
+      if (inputs.InpFilterOn) line2('کال در بازه', `${callDaysInScope} از ${daysInScope}`, callDaysInScope > 0 ? inputs.InpCallColor : undefined);
     }
-    header('فیلتر روز');
+    header('فیلتر روز و قواعد');
     if (inputs.InpPanelOpen) {
       line2('وضعیت', inputs.InpFilterOn ? 'فعال' : 'خاموش', inputs.InpFilterOn ? inputs.InpWonColor : '#97a0ae');
       line2('بازه', inputs.InpFilterOn ? scopeText : 'همه');
       line2('تاریخ', inputs.InpFilterOn ? `${dayDate(dayLow)} تا ${dayDate(dayHigh)}` : '—');
-      line2('روز معاملاتی در بازه', String(scopeDays.size));
       line2('روز معاملاتی کل', String(allDays.size));
+      line2('ساعت معامله', inputs.InpSessionOn ? `${clock(count(inputs.InpStartHour, 23), count(inputs.InpStartMinute, 59))} تا ${clock(count(inputs.InpEndHour, 23), count(inputs.InpEndMinute, 59))}` : 'همهٔ روز');
+      line2('حجم', `${perStep} لات به ازای ${every} دلار`);
     }
     drawings.push({
       kind: 'table',
