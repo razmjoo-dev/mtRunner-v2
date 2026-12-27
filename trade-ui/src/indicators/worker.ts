@@ -98,7 +98,6 @@ function paint({ plots, fills }: UserDefinition) {
 
 type Place = { time?: number; bar?: number; value: number };
 const SHAPES = ['box', 'line', 'label', 'polyline', 'table'];
-const MOST_DRAWINGS = 6000;
 
 /** The shapes an indicator returned, all placed by time; one with no place is left out. */
 function placed(times: Float64Array): TimedDrawing[] {
@@ -107,7 +106,8 @@ function placed(times: Float64Array): TimedDrawing[] {
     return at && Number.isFinite(time) && Number.isFinite(at.value) ? { time: time!, value: at.value } : null;
   };
   const out: TimedDrawing[] = [];
-  for (const item of drawn.slice(-MOST_DRAWINGS)) {
+  // Every drawing the indicator returns is drawn: no cap, however far back the chart goes.
+  for (const item of drawn) {
     const shape = item as { kind: string; from?: Place; to?: Place; at?: Place; points?: Place[] };
     if (!shape || !SHAPES.includes(shape.kind)) throw new Error(`A drawing's kind is one of ${SHAPES.join(', ')}.`);
     // A table sits in a corner of the pane: it has no place on the bars to put on the chart's.
