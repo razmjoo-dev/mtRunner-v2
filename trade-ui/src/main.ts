@@ -10,7 +10,9 @@ import { closeTopSheet, confirmSheet, h, ltr, money, openSheet, put, toast, tone
 import { openIndicatorsSheet } from './editor';
 import { Mt5Execution } from './execution';
 import { icon } from './icons';
-import { DEFAULT_INDICATOR, Library } from './library';
+import { savePicture, type PictureOptions } from './picture';
+import { playAlert, unlockSound } from './sound';
+import { Library } from './library';
 import { CHART_TIMEFRAMES, Market } from './market';
 import { native } from './native';
 import { TradePanel } from './panel';
@@ -26,9 +28,10 @@ const connect = new ConnectScreen(market);
 put(root, connect.el);
 
 /** What of the page itself is kept: the bar open, the crosshair on. */
-const look = { bar: true, crosshair: false };
+const look: { bar: boolean; crosshair: boolean; picture: PictureOptions } = { bar: true, crosshair: false, picture: { indicators: true, names: true } };
 try {
-  Object.assign(look, JSON.parse(localStorage.getItem(LOOK) ?? '{}'));
+  const kept = JSON.parse(localStorage.getItem(LOOK) ?? '{}') as Partial<typeof look>;
+  Object.assign(look, kept, { picture: { indicators: true, names: true, ...kept.picture } });
 } catch {
   // As it comes.
 }
@@ -49,6 +52,7 @@ const bar = new TopBar(
     grid: () => grid,
     setLayout,
     indicators: () => openIndicatorsSheet(library),
+    picture: pictureSheet,
     account: accountSheet,
     changed: () => changed(),
   },
@@ -79,6 +83,38 @@ liveButton.addEventListener('click', () => {
   scrollToLive(grid, crosshair.enabled);
   toast('به کندل زنده رفتیم.');
 });
+
+unlockSound();
+
+/** عکس از همهٔ نمودارها: اندیکاتورها و نام‌هایشان می‌توانند در عکس بمانند یا نمانند. */
+function pictureSheet(): void {
+  const sheet = openSheet('عکس از نمودار');
+  const switches = h('div', { class: 'list' });
+  const draw = () => {
+    const row = (name: string, key: keyof PictureOptions, note: string) =>
+      h('div', { class: 'item flat' }, h('span', { class: 'grow' }, name, h('small', {}, note)), h('button', { class: `switch${look.picture[key] ? ' on' : ''}`, role: 'switch', 'aria-checked': String(look.picture[key]), 'aria-label': name, onclick: () => {
+                look.picture[key] = !look.picture[key];
+                keepLook();
+                draw();
+              } }));
+    put(switches, row('اندیکاتورها', 'indicators', 'خط‌ها و نشانه‌های اندیکاتورها در عکس بیایند.'), row('نام اندیکاتورها', 'names', 'اگر خاموش باشد، ردیف بالای نمودار (نام‌ها و OHLC) هم در عکس نمی‌آید.'));
+  };
+  draw();
+  put(
+    sheet.body,
+    switches,
+    h('button', {
+      class: 'wide',
+      onclick: () => {
+        sheet.close();
+        if (!grid) return;
+        const path = savePicture(grid, look.picture);
+        if (path) toast(`عکس ذخیره شد: ${path}`);
+        else toast('عکس ذخیره نشد.', true);
+      },
+    }, 'ذخیره عکس'),
+  );
+}
 
 function accountSheet(): void {
   const facts = h('div', { class: 'list' });
@@ -197,8 +233,7 @@ async function build(): Promise<void> {
     });
     await ready;
     if (view) await grid.restoreLayout(view).catch(() => {});
-    // The first time, the user's MetaTrader indicator is on the chart; later the charts are as they were left.
-    else if (library.onChart(DEFAULT_INDICATOR).length === 0) library.active()?.addIndicator(DEFAULT_INDICATOR);
+    // The charts are as they were left.
     for (const widget of charts.keys()) settle(widget);
     market.onIntervalBars = (symbol, timeframe, bars) => {
       for (const widget of charts.keys()) {
@@ -236,6 +271,15 @@ function adopt(widget: ChartWidget): void {
   library.charts.add(chart);
   chart.connectExecution(new Mt5Execution(market, (error) => toast(explainTrade(error), true)));
   chart.on('executionError', () => {});
+  // An alert that goes off makes its sound, and says what it is: on the headset when one is in use.
+  chart.on('alertTriggered', ({ payload: alert }) => {
+    toast(`هشدار: ${alert.message || alert.label || alert.symbol || 'قیمت به سطح رسید'}`);
+    playAlert();
+  });
+  chart.on('indicatorAlert', ({ payload: alert }) => {
+    toast(`هشدار ${alert.name}: ${alert.message}`);
+    playAlert();
+  });
   // A finger held on the chart pins a box of that bar's figures: not wanted here, and the chart has no switch for it.
   (chart as unknown as { interactionManager?: { setAltClickHandler?(handler: null): void } }).interactionManager?.setAltClickHandler?.(null);
   // Profit on the chart's tags is money, not a price: the chart writes it in the symbol's decimals each time it learns them.

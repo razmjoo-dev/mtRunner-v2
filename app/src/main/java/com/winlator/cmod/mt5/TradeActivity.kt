@@ -98,6 +98,7 @@ class TradeActivity : AppCompatActivity(), HiddenTerminal.Listener {
         }
         @JavascriptInterface fun stop() = HiddenTerminal.stop(this@TradeActivity)
         @JavascriptInterface fun openPrograms() = runOnUiThread { finish() }
+        @JavascriptInterface fun saveImage(name: String, base64: String): String = Pictures.save(this@TradeActivity, name, base64)
     }
 
     /** Serves the page from the app and MetaTrader's answers from its folder; nothing else is reachable. */

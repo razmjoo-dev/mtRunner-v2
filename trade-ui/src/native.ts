@@ -9,6 +9,8 @@ interface Mt5Native {
   stop(): void;
   /** Back to the installed programs. */
   openPrograms(): void;
+  /** Saves a PNG (base64) in the phone's pictures; returns where it went, or '' when it could not. */
+  saveImage(name: string, base64: string): string;
 }
 
 declare global {
@@ -82,6 +84,7 @@ export const native = {
   connect: (request: ConnectRequest): void => window.Mt5Native?.connect(JSON.stringify(request)),
   stop: (): void => window.Mt5Native?.stop(),
   openPrograms: (): void => window.Mt5Native?.openPrograms(),
+  saveImage: (name: string, base64: string): string => window.Mt5Native?.saveImage(name, base64) ?? '',
 
   /** Asks the expert advisor; rejects with a `BridgeError` when it refuses or does not answer. */
   async request<T>(fields: Fields, timeoutMs = 20_000): Promise<T> {

@@ -223,22 +223,6 @@ try {
     await shot('12b-live');
     await cross();
   });
-  await test('the app\'s box indicator comes on and off, and its name has no input values', async () => {
-    const name = () => page.locator('.tcw-ind-legend-name-text:visible').filter({ hasText: /^Box Break$/ });
-    await mine();
-    const item = page.locator('.item', { hasText: 'سقف‌شکن جعبه' });
-    await item.locator('.switch').click();
-    await closeSheets();
-    await page.waitForTimeout(1500);
-    assert.equal(await name().count(), 0);
-    await mine();
-    await item.locator('.switch').click();
-    await closeSheets();
-    // The legend names it by its short name alone: no input values after it.
-    await name().first().waitFor({ timeout: 10000 });
-    await page.waitForTimeout(1500);
-    await shot('13-box-break');
-  });
   await test('two and four charts', async () => {
     for (const [layout, count] of [['2x1', 2], ['2x2', 4]]) {
       await tool('چند نمودار');

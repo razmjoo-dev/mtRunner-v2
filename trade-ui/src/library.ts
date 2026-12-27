@@ -1,5 +1,4 @@
 import type { Chart, TimeFrame } from '@tradecanvas/chart';
-import boxBreak from './indicators/boxBreak.js?raw';
 import type { IndicatorButtons } from './indicators/protocol';
 import { SandboxIndicator, type IndicatorEvents, type IndicatorProblem } from './indicators/plugin';
 
@@ -14,11 +13,10 @@ export interface Script {
 }
 
 const KEY = 'mt5:indicators';
-/** The indicators the app comes with. Every one of them can be edited, put back, or deleted and typed again. */
-const BUILT_IN: Script[] = [
-  { id: 'js:boxBreak', name: 'سقف‌شکن جعبه (بک‌تست)', code: boxBreak, builtIn: true },
-];
-export const DEFAULT_INDICATOR = BUILT_IN[0].id;
+/** The indicators the app comes with: none for now. Indicators are typed in, or pasted in as code. */
+const BUILT_IN: Script[] = [];
+/** Removed indicators: a copy kept on the phone from an earlier version is dropped, not shown. */
+const REMOVED = ['js:boxBreak'];
 
 export const TEMPLATE = `// اندیکاتور تازه: تفاوت دو میانگین متحرک
 // bars.open / high / low / close / volume / time  آرایه‌اند؛ آخرین کندل در انتهاست.
@@ -60,7 +58,7 @@ export class Library {
     let kept: Script[] = [];
     try {
       const read = JSON.parse(localStorage.getItem(KEY) ?? '[]') as unknown;
-      if (Array.isArray(read)) kept = read.filter((s): s is Script => typeof s?.id === 'string' && typeof s?.code === 'string' && typeof s?.name === 'string');
+      if (Array.isArray(read)) kept = read.filter((s): s is Script => typeof s?.id === 'string' && typeof s?.code === 'string' && typeof s?.name === 'string' && !REMOVED.includes(s.id));
     } catch {
       // Unreadable: start with what the app came with.
     }

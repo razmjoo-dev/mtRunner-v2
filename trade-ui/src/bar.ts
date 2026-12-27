@@ -30,6 +30,8 @@ export interface BarActions {
   grid(): ChartWidgetGrid | null;
   setLayout(layout: GridLayout): void;
   indicators(): void;
+  /** The picture of the charts: what goes in it, then saved. */
+  picture(): void;
   account(): void;
   /** Something the saved view holds changed. */
   changed(): void;
@@ -76,7 +78,7 @@ export class TopBar {
       part('bell', 'هشدارها', 'toolbar.alerts'),
       part('layers', 'اشیا', 'toolbar.objectTree'),
       part('replay', 'بازپخش', 'toolbar.replay'),
-      tool('camera', 'عکس', () => this.widget?.getChart() && this.actions.grid()?.screenshot('charts')),
+      tool('camera', 'عکس', () => this.actions.picture()),
       part('settings', 'تنظیمات', 'toolbar.settings'),
       gap(),
       this.status,
