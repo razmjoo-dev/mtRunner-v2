@@ -87,8 +87,7 @@ export class TopBar {
       part('layers', 'اشیا', 'toolbar.objectTree'),
       part('replay', 'بازپخش', 'toolbar.replay'),
       tool('camera', 'عکس', () => this.actions.picture()),
-      tool('database', 'داده', () => this.actions.data()),
-      part('settings', 'تنظیمات', 'toolbar.settings'),
+      tool('settings', 'تنظیمات', () => this.settingsSheet()),
       gap(),
       this.status,
     );
@@ -157,6 +156,15 @@ export class TopBar {
       );
     };
     draw();
+  }
+
+  /** The chart settings: the library's panel, and the data kept on the phone (save, update, delete). */
+  private settingsSheet(): void {
+    const sheet = openSheet('تنظیمات');
+    put(sheet.body, h('div', { class: 'types' },
+      h('button', { onclick: () => (sheet.close(), this.press('toolbar.settings')) }, 'تنظیمات نمودار'),
+      h('button', { onclick: () => (sheet.close(), this.actions.data()) }, 'داده‌های ذخیره‌شده'),
+    ));
   }
 
   private typeSheet(): void {
