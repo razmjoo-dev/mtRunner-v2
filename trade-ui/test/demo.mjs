@@ -112,4 +112,18 @@ function account(over = {}, onCall = () => {}) {
   assert.equal(venue.orders().length, 0);
 }
 
+// 6) Clearing the history keeps the open positions; a reset is a new account with no history.
+{
+  const acc = account();
+  acc.setMarkPrice(4000, 1000, 'XAUUSD');
+  await acc.placeOrder({ symbol: 'XAUUSD', side: 'buy', type: 'market', price: 0, quantity: 0.1 });
+  acc.setMarkPrice(4002, 2000, 'XAUUSD');
+  await acc.placeOrder({ symbol: 'XAUUSD', side: 'buy', type: 'market', price: 0, quantity: 0.05 });
+  await tick();
+  assert.equal(acc.getPositions().length, 2, 'two positions are open');
+  acc.clearHistory();
+  assert.equal(acc.fills.length, 0, 'the history is cleared');
+  assert.equal(acc.getPositions().length, 2, 'the open positions stay');
+}
+
 process.stdout.write('demo: all right\n');

@@ -77,6 +77,11 @@ export class DemoAccount extends PaperExecutionAdapter {
     return super.placeOrder(...args);
   }
 
+  /** Forgets the history of fills; positions and orders stay. */
+  clearHistory(): void {
+    this.fills.length = 0;
+  }
+
   /** The latest price the replay gave the symbol. */
   markAt(symbol: string): number | undefined {
     return this.lastMark.get(symbol);

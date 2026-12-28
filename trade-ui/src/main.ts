@@ -561,7 +561,7 @@ function demoSheet(): void {
     h('button', {
       class: 'wide danger',
       onclick: () => {
-        if (demo) demo.fills.length = 0;
+        demo?.clearHistory();
         for (const widget of charts.keys()) widget.getChart().clearFills();
         toast('تاریخچهٔ دمو پاک شد.');
         draw();
