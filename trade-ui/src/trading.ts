@@ -1,4 +1,5 @@
 import type { Market, PendingOrder, Position, SymbolSpec } from './market';
+import type { Venue } from './venue';
 import { busy, confirmSheet, decimals, h, ltr, money, openSheet, put, readNumber, toast, tone } from './dom';
 import { inIran } from './clock';
 import { KINDS, SIDES, explain, explainTrade } from './words';
@@ -45,7 +46,7 @@ export interface Part {
 }
 
 /** The form for a new order. */
-export function orderForm(market: Market, symbol: string, spec: SymbolSpec, volumeText: string, onVolume: (text: string) => void): Part {
+export function orderForm(venue: Venue, symbol: string, spec: SymbolSpec, volumeText: string, onVolume: (text: string) => void): Part {
   let kind: Kind = 'market';
   const volume = numberInput(volumeText || String(spec.volumeMin));
   const price = numberInput('');
@@ -66,7 +67,7 @@ export function orderForm(market: Market, symbol: string, spec: SymbolSpec, volu
   };
   const pick = (k: Kind) => {
     kind = k;
-    const quote = market.quotes.get(symbol);
+    const quote = venue.quote(symbol);
     if (k !== 'market' && !price.value && quote) price.value = quote.bid.toFixed(spec.digits);
     if (k === 'stopLimit' && !limit.value) limit.value = price.value;
     drawKind();
@@ -77,16 +78,16 @@ export function orderForm(market: Market, symbol: string, spec: SymbolSpec, volu
     volume.value = next.toFixed(decimals(spec.volumeStep));
   };
   const drawQuote = () => {
-    const quote = market.quotes.get(symbol);
+    const quote = venue.quote(symbol);
     sell.lastElementChild!.textContent = quote ? quote.bid.toFixed(spec.digits) : '—';
     buy.lastElementChild!.textContent = quote ? quote.ask.toFixed(spec.digits) : '—';
     spread.textContent = quote ? String(Math.round((quote.ask - quote.bid) * 10 ** spec.digits)) : '';
-    if (!sell.classList.contains('busy') && !buy.classList.contains('busy')) sell.disabled = buy.disabled = !market.canTrade || !quote;
-    why.textContent = market.canTrade ? '' : market.live?.trading || 'ارتباط با سرور معاملات برقرار نیست.';
+    if (!sell.classList.contains('busy') && !buy.classList.contains('busy')) sell.disabled = buy.disabled = !venue.canTrade() || !quote;
+    why.textContent = venue.reason();
   };
 
   const send = (side: 'buy' | 'sell', button: HTMLButtonElement, other: HTMLButtonElement) => {
-    const quote = market.quotes.get(symbol);
+    const quote = venue.quote(symbol);
     const lots = take(volume, 'حجم', true);
     if (lots === undefined || !quote) return;
     const at = kind === 'market' ? 0 : take(price, 'قیمت', true);
@@ -100,7 +101,7 @@ export function orderForm(market: Market, symbol: string, spec: SymbolSpec, volu
     other.disabled = true;
     void busy(button, async () => {
       try {
-        const done = await market.trade('order', { symbol, side, type: kind, volume: lots, price: at || undefined, limit: then || undefined, sl: stop || undefined, tp: target || undefined });
+        const done = await venue.trade('order', { symbol, side, type: kind, volume: lots, price: at || undefined, limit: then || undefined, sl: stop || undefined, tp: target || undefined });
         toast(kind === 'market' ? `${SIDES[side]} ${done.volume || lots} لات ${symbol} انجام شد.` : `سفارش ${KINDS[kind]} ${SIDES[side]} ثبت شد.`);
         for (const input of [price, limit, sl, tp]) input.value = '';
         pick('market');
@@ -127,11 +128,11 @@ export function orderForm(market: Market, symbol: string, spec: SymbolSpec, volu
   );
   drawKind();
   drawQuote();
-  return { el, stop: market.subscribe(drawQuote) };
+  return { el, stop: venue.subscribe(drawQuote) };
 }
 
-function positionSheet(market: Market, ticket: string): void {
-  const find = () => market.live?.positions.find((p) => p.ticket === ticket);
+function positionSheet(market: Market, venue: Venue, ticket: string): void {
+  const find = () => venue.positions().find((p) => p.ticket === ticket);
   const first = find();
   if (!first) return;
   const { symbol } = first;
@@ -144,7 +145,7 @@ function positionSheet(market: Market, ticket: string): void {
       const position = find();
       if (!position) {
         // Closed here, or by its stop: there is nothing left to manage.
-        if (market.live) sheet.close();
+        if (venue.account() !== null) sheet.close();
         return;
       }
       put(
@@ -158,13 +159,13 @@ function positionSheet(market: Market, ticket: string): void {
     const run = (event: Event, op: 'protect' | 'close' | 'reverse', fields: Record<string, number>, done: string) =>
       busy(event.currentTarget as HTMLButtonElement, async () => {
         try {
-          await market.trade(op, { ticket, ...fields });
+          await venue.trade(op, { ticket, ...fields });
           toast(done);
         } catch (error) {
           toast(explainTrade(error), true);
         }
       });
-    const stop = market.subscribe(draw);
+    const stop = venue.subscribe(draw);
     const sheet = openSheet(`مدیریت معامله · ${symbol}`, stop);
     put(
       sheet.body,
@@ -180,12 +181,12 @@ function positionSheet(market: Market, ticket: string): void {
           void run(event, 'protect', { sl: s, tp: t }, 'حد ضرر و حد سود ثبت شد.');
         },
       }, 'ثبت حد ضرر و حد سود'),
-      field('حجم برای بستن (لات)', part),
+      venue.partialClose && field('حجم برای بستن (لات)', part),
       h('button', {
         class: 'wide danger',
         onclick: (event: Event) => {
           const position = find();
-          const volume = take(part, 'حجم', true);
+          const volume = venue.partialClose ? take(part, 'حجم', true) : position?.volume;
           if (!position || volume === undefined) return;
           if (volume > position.volume + 1e-9) return toast('حجم از حجم معامله بیشتر است.', true);
           const all = Math.abs(volume - position.volume) < 1e-9;
@@ -208,8 +209,8 @@ function positionSheet(market: Market, ticket: string): void {
   }, (error) => toast(explain(error), true));
 }
 
-function pendingSheet(market: Market, ticket: string): void {
-  const find = () => market.live?.orders.find((o) => o.ticket === ticket);
+function pendingSheet(market: Market, venue: Venue, ticket: string): void {
+  const find = () => venue.orders().find((o) => o.ticket === ticket);
   const order = find();
   if (!order) return;
   void market.spec(order.symbol).then((spec) => {
@@ -217,12 +218,12 @@ function pendingSheet(market: Market, ticket: string): void {
     const limit = numberInput(priceText(order.limit, spec.digits));
     const sl = numberInput(priceText(order.sl, spec.digits), 'بدون حد');
     const tp = numberInput(priceText(order.tp, spec.digits), 'بدون حد');
-    const stop = market.subscribe(() => market.live && !find() && sheet.close());
+    const stop = venue.subscribe(() => venue.account() !== null && !find() && sheet.close());
     const sheet = openSheet(`مدیریت سفارش · ${order.symbol}`, stop);
     const run = (event: Event, op: 'modify' | 'cancel', fields: Record<string, number>, done: string) =>
       busy(event.currentTarget as HTMLButtonElement, async () => {
         try {
-          await market.trade(op, { ticket, ...fields });
+          await venue.trade(op, { ticket, ...fields });
           toast(done);
           sheet.close();
         } catch (error) {
@@ -253,7 +254,7 @@ function pendingSheet(market: Market, ticket: string): void {
 const digitsOf = (market: Market, symbol: string, ...prices: number[]): number => market.knownSpec(symbol)?.digits ?? Math.max(...prices.map(decimals));
 
 /** Open positions and pending orders; a press on one opens what can be done with it. */
-export function tradesList(market: Market, show: (symbol: string) => void): Part {
+export function tradesList(market: Market, venue: Venue, show: (symbol: string) => void): Part {
   const positions = h('div', { class: 'list' });
   const orders = h('div', { class: 'list' });
   const total = h('div', { class: 'facts' });
@@ -261,24 +262,24 @@ export function tradesList(market: Market, show: (symbol: string) => void): Part
     h('div', { class: 'item' }, h('button', { class: 'item-main', onclick: open }, h('b', { class: item.side }, SIDES[item.side]), h('span', { class: 'grow' }, ltr(item.symbol, 'strong'), ltr(detail)), end), h('button', { class: 'icon', 'aria-label': `نمودار ${item.symbol}`, onclick: () => show(item.symbol) }, '📈'));
   let drawn = '';
   const draw = () => {
-    const live = market.live;
-    const now = JSON.stringify([live?.positions, live?.orders, live?.account]);
+    const live = venue.account();
+    const open = venue.positions();
+    const waiting = venue.orders();
+    const now = JSON.stringify([open, waiting, live]);
     if (now === drawn) return;
     drawn = now;
-    const open = live?.positions ?? [];
-    const waiting = live?.orders ?? [];
-    put(total, h('span', {}, 'سود و زیان باز'), ltr(live ? `${money(live.account.profit, live.account.digits)} ${live.account.currency}` : '—', tone(live?.account.profit ?? 0)));
+    put(total, h('span', {}, 'سود و زیان باز'), ltr(live ? `${money(live.profit, live.digits)} ${live.currency}` : '—', tone(live?.profit ?? 0)));
     put(positions, h('h3', {}, `معامله‌های باز (${open.length})`), open.length === 0 && h('p', { class: 'note' }, 'معاملهٔ بازی نیست.'), ...open.map((p) => {
       const d = digitsOf(market, p.symbol, p.open, p.price);
-      return row(p, `${p.volume} · ${p.open.toFixed(d)} → ${p.price.toFixed(d)}`, ltr(money(p.profit), `strong ${tone(p.profit)}`), () => positionSheet(market, p.ticket));
+      return row(p, `${p.volume} · ${p.open.toFixed(d)} → ${p.price.toFixed(d)}`, ltr(money(p.profit), `strong ${tone(p.profit)}`), () => positionSheet(market, venue, p.ticket));
     }));
-    put(orders, h('h3', {}, `سفارش‌های در انتظار (${waiting.length})`), waiting.length === 0 && h('p', { class: 'note' }, 'سفارشی در انتظار نیست.'), ...waiting.map((o) => row(o, `${o.volume} @ ${o.price.toFixed(digitsOf(market, o.symbol, o.price))}`, h('span', {}, KINDS[o.type]), () => pendingSheet(market, o.ticket))));
+    put(orders, h('h3', {}, `سفارش‌های در انتظار (${waiting.length})`), waiting.length === 0 && h('p', { class: 'note' }, 'سفارشی در انتظار نیست.'), ...waiting.map((o) => row(o, `${o.volume} @ ${o.price.toFixed(digitsOf(market, o.symbol, o.price))}`, h('span', {}, KINDS[o.type]), () => pendingSheet(market, venue, o.ticket))));
   };
   draw();
-  return { el: h('div', {}, total, positions, orders), stop: market.subscribe(draw) };
+  return { el: h('div', {}, total, positions, orders), stop: venue.subscribe(draw) };
 }
 
-export function historyList(market: Market): Part {
+export function historyList(venue: Venue): Part {
   const list = h('div', { class: 'list' });
   const ranges = h('div', { class: 'segments' });
   let asked = 0;
@@ -287,7 +288,7 @@ export function historyList(market: Market): Part {
     put(ranges, ...([[1, 'امروز'], [7, 'هفته'], [30, 'ماه'], [365, 'سال']] as const).map(([d, name]) => h('button', { class: d === days ? 'on' : '', onclick: () => void load(d) }, name)));
     put(list, h('p', { class: 'note' }, 'در حال گرفتن…'));
     try {
-      const deals = (await market.deals(days)).sort((a, b) => b.time - a.time);
+      const deals = (await venue.history(days)).sort((a, b) => b.time - a.time);
       if (mine !== asked) return;
       const sum = deals.reduce((s, d) => s + d.profit + d.swap + d.commission, 0);
       put(

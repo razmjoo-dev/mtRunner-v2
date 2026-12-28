@@ -7,7 +7,7 @@ import { SHOWN_ZONE } from './clock';
 import { ConnectScreen } from './connect';
 import { openArchive } from './archiveSheet';
 import { FreeCrosshair, scrollToLive } from './crosshair';
-import { closeTopSheet, confirmSheet, h, ltr, money, openSheet, put, toast, tone } from './dom';
+import { closeTopSheet, confirmSheet, h, ltr, money, openSheet, put, readNumber, toast, tone } from './dom';
 import { openIndicatorsSheet } from './editor';
 import { marksOnly, Mt5Execution } from './execution';
 import { icon } from './icons';
@@ -18,6 +18,8 @@ import { CHART_TIMEFRAMES, Market } from './market';
 import { native } from './native';
 import { TradePanel } from './panel';
 import { explain, explainTrade } from './words';
+import { DemoAccount, DemoVenue, loadDemoSettings, saveDemoSettings, type DemoSettings } from './demo';
+import { liveVenue, type Venue } from './venue';
 
 const VIEW = 'mt5:view';
 const LOOK = 'mt5:look';
@@ -59,6 +61,7 @@ const bar = new TopBar(
     account: accountSheet,
     data: () => openArchive(market),
     changed: () => changed(),
+    demo: () => demoSheet(),
   },
   look.bar,
   (open) => {
@@ -66,14 +69,27 @@ const bar = new TopBar(
     keepLook();
   },
 );
-const panel = new TradePanel(market, (symbol) => void active()?.setSymbol(symbol), accountSheet);
+/** How each chart trades: on MetaTrader, or on the demo account while it replays. Declared before the panel reads them. */
+const executions = new Map<ChartWidget, 'live' | 'demo'>();
+let demo: DemoAccount | null = null;
+let demoView: DemoVenue | null = null;
+/** The venue the panel trades on: the demo account while the active chart replays, MetaTrader otherwise. */
+const live = liveVenue(market);
+const venueNow = (): Venue => {
+  const widget = active();
+  return demoView && widget && executions.get(widget) === 'demo' ? demoView : live;
+};
+const panel = new TradePanel(market, venueNow, (symbol) => void active()?.setSymbol(symbol), accountSheet);
 // The crosshair has no button: a long press on a chart turns it on, a short tap turns it off (crosshair.ts).
 const crosshair = new FreeCrosshair(() => charts.keys(), (on) => {
   look.crosshair = on;
   keepLook();
 });
 const liveButton = h('button', { class: 'chart-button', title: 'کندل زنده', 'aria-label': 'رفتن به کندل زنده' }, icon('live'));
-const tools = h('div', { class: 'chart-tools' }, panel.button, liveButton);
+// The drawing tools are the chart's own; this button opens them from beside the others, out of the bar.
+const drawButton = h('button', { class: 'chart-button', title: 'ابزار رسم', 'aria-label': 'ابزار رسم' }, icon('draw'));
+drawButton.addEventListener('click', () => (document.querySelector<HTMLElement>('.chart .tcw-grid-cell-active') ?? document.querySelector<HTMLElement>('.chart .tcw-grid-cell'))?.querySelector<HTMLElement>('.tcw-sidebar-fab')?.click());
+const tools = h('div', { class: 'chart-tools' }, drawButton, panel.button, liveButton);
 const screen = h('main', { class: 'trade-screen' }, bar.el, h('div', { class: 'stage' }, h('div', { class: 'chart-holder' }, chartBox, tools), panel.el));
 
 liveButton.addEventListener('click', () => {
@@ -308,7 +324,10 @@ function adopt(widget: ChartWidget): void {
   crosshair.attach(widget);
   charts.set(widget, over);
   library.charts.add(chart);
+  executions.set(widget, 'live');
   chart.connectExecution(new Mt5Execution(market, (error) => toast(explainTrade(error), true)));
+  // A replay switches the chart to the demo account, and the end of it back to MetaTrader.
+  chart.on('replayState', () => syncExecution(widget));
   chart.on('executionError', () => {});
   // An alert that goes off makes its sound, and says what it is: on the headset when one is in use.
   chart.on('alertTriggered', ({ payload: alert }) => {
@@ -433,6 +452,122 @@ function drawButtons(): void {
       over.style.top = `${plot.y + plot.height - 36}px`;
     }
   }
+}
+
+/** The demo account of the session: a reset makes a new one with the settings given. */
+function demoAccount(): DemoAccount {
+  if (!demo) newDemo(loadDemoSettings());
+  return demo!;
+}
+
+function newDemo(settings: DemoSettings): DemoAccount {
+  const account = new DemoAccount(settings, (symbol) => market.knownSpec(symbol)?.point ?? 0.01, () => {
+    toast('کال مارجین: همهٔ معامله‌های دمو بسته شد و معامله متوقف شد. برای ادامه، حساب را ریست کنید.', true);
+    playAlert();
+    panel.refresh();
+  });
+  demo = account;
+  demoView = new DemoVenue(account);
+  for (const event of ['account', 'positions', 'orders'] as const) account.on(event, () => panel.refresh());
+  return account;
+}
+
+/** A chart trades on the demo account while it replays, and on MetaTrader otherwise. One chart at a time has the demo account. */
+function syncExecution(widget: ChartWidget): void {
+  const chart = widget.getChart();
+  const want: 'live' | 'demo' = chart.isReplayActive() ? 'demo' : 'live';
+  if (executions.get(widget) === want) return;
+  if (want === 'demo' && [...executions].some(([other, mode]) => other !== widget && mode === 'demo')) {
+    toast('حساب دمو فقط روی یک نمودار بازپخش می‌شود؛ این نمودار روی متاتریدر می‌ماند.', true);
+    return;
+  }
+  executions.set(widget, want);
+  chart.disconnectExecution();
+  chart.connectExecution(want === 'demo' ? demoAccount() : new Mt5Execution(market, (error) => toast(explainTrade(error), true)));
+  panel.refresh();
+}
+
+/** Starts the demo account afresh with these settings: its positions, orders and history go. */
+function resetDemo(settings: DemoSettings): void {
+  const widgets = [...executions].filter(([, mode]) => mode === 'demo').map(([widget]) => widget);
+  for (const widget of widgets) widget.getChart().disconnectExecution();
+  demo?.dispose();
+  const next = newDemo(settings);
+  for (const widget of widgets) widget.getChart().connectExecution(next);
+  for (const widget of charts.keys()) widget.getChart().clearFills();
+  panel.refresh();
+}
+
+/** The demo account: its settings (capital, leverage, margin call, commission, spread), its state, reset and history. */
+function demoSheet(): void {
+  const kept = loadDemoSettings();
+  const account = demoAccount();
+  const listener = () => draw();
+  const events = ['account', 'positions', 'orders'] as const;
+  const sheet = openSheet('حساب دمو', () => {
+    for (const event of events) account.off(event, listener);
+  });
+  const input = (value: number) => h('input', { type: 'text', inputmode: 'decimal', dir: 'ltr', autocomplete: 'off', value: String(value) });
+  const capital = input(kept.capital);
+  const leverage = input(kept.leverage);
+  const call = input(kept.callPercent);
+  const commission = input(kept.commission);
+  const spread = input(kept.spreadPoints);
+  const state = h('div', { class: 'facts' });
+  const field = (label: string, control: HTMLElement) => h('label', { class: 'field' }, h('span', {}, label), control);
+  const number = (control: HTMLInputElement, name: string, min: number, max = Infinity): number | undefined => {
+    const value = readNumber(control.value);
+    if (value === null || !Number.isFinite(value) || value < min || value > max) {
+      toast(`${name} را درست وارد کنید.`, true);
+      control.focus();
+      return undefined;
+    }
+    return value;
+  };
+  const draw = () => {
+    const account = demo?.getAccount();
+    put(
+      state,
+      h('span', {}, demo?.halted ? 'وضعیت: کال مارجین، معامله متوقف' : 'وضعیت: آماده'),
+      account && h('small', {}, `موجودی ${money(account.balance, 2)} · ارزش ${money(account.equity, 2)} · مارجین ${money(account.marginUsed, 2)}`),
+      h('small', {}, demoView ? `${demo!.fills.length} معاملهٔ ثبت‌شده در تاریخچه` : 'حساب هنوز ساخته نشده است.'),
+    );
+  };
+  draw();
+  for (const event of events) account.on(event, listener);
+  put(
+    sheet.body,
+    h('p', { class: 'note' }, 'معاملهٔ دمو فقط وقتی بازپخش فعال است ممکن است. هیچ‌چیزی به متاتریدر فرستاده نمی‌شود، و نگه‌داشتن نمودار در بازپخش، پایین‌ترین قیمت را هم ثبت می‌کند.'),
+    state,
+    h('div', { class: 'fields two' }, field('سرمایهٔ اولیه (دلار)', capital), field('اهرم', leverage)),
+    h('div', { class: 'fields two' }, field('کال مارجین: ٪ ضرر از سرمایه', call), field('کمیسیون هر لات (دلار)', commission)),
+    field('اسپرد (پوینت)', spread),
+    h('button', {
+      class: 'wide main',
+      onclick: () => {
+        const capitalValue = number(capital, 'سرمایه', 1);
+        const leverageValue = number(leverage, 'اهرم', 1, 1000);
+        const callValue = number(call, 'کال مارجین', 0, 100);
+        const commissionValue = number(commission, 'کمیسیون', 0);
+        const spreadValue = number(spread, 'اسپرد', 0);
+        if (capitalValue === undefined || leverageValue === undefined || callValue === undefined || commissionValue === undefined || spreadValue === undefined) return;
+        const next: DemoSettings = { capital: capitalValue, leverage: leverageValue, callPercent: callValue, commission: commissionValue, spreadPoints: spreadValue };
+        saveDemoSettings(next);
+        resetDemo(next);
+        toast('حساب دمو با تنظیمات تازه ریست شد.');
+      },
+    }, 'ذخیره و ریست حساب'),
+    h('button', { class: 'wide', onclick: () => { resetDemo(loadDemoSettings()); toast('حساب دمو ریست شد.'); } }, 'ریست حساب با تنظیمات ذخیره‌شده'),
+    h('button', {
+      class: 'wide danger',
+      onclick: () => {
+        if (demo) demo.fills.length = 0;
+        for (const widget of charts.keys()) widget.getChart().clearFills();
+        toast('تاریخچهٔ دمو پاک شد.');
+        draw();
+      },
+    }, 'پاک کردن تاریخچه'),
+  );
 }
 
 let account = '';

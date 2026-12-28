@@ -15,6 +15,8 @@ const LAYOUTS: [GridLayout, string, string][] = [
   ['2x2', 'چهار تا، دو در دو', '"a b" "c d"'],
   ['4x1', 'چهار تا، زیر هم', '"a" "b" "c" "d"'],
 ];
+/** The timeframes always in the bar; the others come in with one button, so the bar stays short. */
+const MAIN_FRAMES: readonly TimeFrame[] = ['1m', '3m', '5m', '30m'];
 const SYNCS = [
   ['symbol', 'نماد یکسان', 'با عوض‌کردن نماد، همهٔ نمودارها عوض می‌شوند.'],
   ['interval', 'تایم‌فریم یکسان', ''],
@@ -40,6 +42,8 @@ export interface BarActions {
   data(): void;
   /** Something the saved view holds changed. */
   changed(): void;
+  /** The demo account of the replay: its settings, its state, and its reset. */
+  demo(): void;
 }
 
 /** The bar over the chart: one row that scrolls sideways, in a drawer with its handle under it. */
@@ -48,6 +52,10 @@ export class TopBar {
   private readonly symbol = ltr('—', 'strong');
   private readonly symbolButton = h('button', { class: 'bar-symbol', onclick: () => this.press('toolbar.symbol') }, this.symbol);
   private readonly frames = new Map<TimeFrame, HTMLButtonElement>();
+  /** The timeframes that are not in the bar until its button for them is pressed. */
+  private readonly more: HTMLButtonElement;
+  private readonly extra: HTMLButtonElement[] = [];
+  private expanded = false;
   private readonly undo: HTMLButtonElement;
   private readonly redo: HTMLButtonElement;
   private readonly layout: HTMLButtonElement;
@@ -62,7 +70,15 @@ export class TopBar {
   constructor(private readonly actions: BarActions, private open: boolean, private readonly onOpen: (open: boolean) => void) {
     const tool = (name: IconName, label: string, run: () => void) => h('button', { class: 'tool', onclick: run }, icon(name), h('span', {}, label));
     const part = (name: IconName, label: string, on: string) => tool(name, label, () => this.press(on));
-    for (const timeframe of CHART_TIMEFRAMES) this.frames.set(timeframe, h('button', { class: 'frame', dir: 'ltr', onclick: () => void this.widget?.setTimeframe(timeframe) }, timeframe));
+    for (const timeframe of CHART_TIMEFRAMES) {
+      const button = h('button', { class: 'frame', dir: 'ltr', onclick: () => void this.widget?.setTimeframe(timeframe) }, timeframe);
+      this.frames.set(timeframe, button);
+      if (!MAIN_FRAMES.includes(timeframe)) {
+        button.hidden = true;
+        this.extra.push(button);
+      }
+    }
+    this.more = h('button', { class: 'frame more', dir: 'ltr', title: 'تایم‌فریم‌های بیشتر', 'aria-label': 'تایم‌فریم‌های بیشتر', 'aria-expanded': 'false', onclick: () => this.expand(!this.expanded) }, '…');
     this.undo = part('undo', 'واگرد', 'toolbar.undo');
     this.redo = part('redo', 'ازنو', 'toolbar.redo');
     this.layout = tool('layout', 'چند نمودار', () => this.layoutSheet());
@@ -72,13 +88,14 @@ export class TopBar {
       { class: 'bar-row' },
       this.symbolButton,
       gap(),
-      ...this.frames.values(),
+      ...MAIN_FRAMES.map((timeframe) => this.frames.get(timeframe)!),
+      this.more,
+      ...this.extra,
       gap(),
       this.layout,
       h('label', { class: 'days-label' }, h('span', {}, 'روز'), this.days),
       tool('code', 'اندیکاتورهای من', () => this.actions.indicators()),
       part('indicators', 'همهٔ اندیکاتورها', 'toolbar.indicators'),
-      tool('draw', 'ابزار رسم', () => this.cell()?.querySelector<HTMLElement>('.tcw-sidebar-fab')?.click()),
       tool('candles', 'نوع نمودار', () => this.typeSheet()),
       part('compare', 'مقایسه', 'toolbar.compare'),
       this.undo,
@@ -87,6 +104,7 @@ export class TopBar {
       part('layers', 'اشیا', 'toolbar.objectTree'),
       part('replay', 'بازپخش', 'toolbar.replay'),
       tool('camera', 'عکس', () => this.actions.picture()),
+      tool('wallet', 'حساب دمو', () => this.actions.demo()),
       tool('settings', 'تنظیمات', () => this.settingsSheet()),
       gap(),
       this.status,
@@ -120,11 +138,23 @@ export class TopBar {
     this.refresh();
   }
 
+  /** The timeframes not in the bar: shown with their button, or hidden again. */
+  private expand(on: boolean): void {
+    this.expanded = on;
+    for (const button of this.extra) button.hidden = !on;
+    this.more.setAttribute('aria-expanded', String(on));
+    this.more.textContent = on ? '‹' : '…';
+  }
+
   refresh(): void {
     const { widget } = this;
     if (!widget) return;
     const symbol = widget.getSymbol();
     const timeframe = widget.getTimeframe();
+    // A timeframe that is not in the bar shows on its button, so the one on the chart is always seen.
+    const hidden = !MAIN_FRAMES.includes(timeframe);
+    this.more.classList.toggle('on', hidden);
+    if (!this.expanded) this.more.textContent = hidden ? timeframe : '…';
     if (this.symbol.textContent !== symbol) this.symbol.textContent = symbol;
     if (timeframe !== this.frame) {
       this.frame = timeframe;

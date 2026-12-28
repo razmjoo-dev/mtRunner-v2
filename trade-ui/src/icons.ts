@@ -16,6 +16,7 @@ const PATHS = {
   settings: 'M3 6h8M15 6h2M3 14h2M9 14h8M13 4v4M7 12v4',
   trade: 'M6 16V4M3 7l3-3 3 3M14 4v12M11 13l3 3 3-3',
   live: 'M5 4.500l6 5.500-6 5.500M14 4v12',
+  wallet: 'M3 6h14v10H3zM3 6l10-3 4 3M13 11h2',
   down: 'M5 8l5 5 5-5',
   up: 'M5 12l5-5 5 5',
 } as const;
