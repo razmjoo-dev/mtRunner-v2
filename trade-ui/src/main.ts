@@ -5,6 +5,7 @@ import './style.css';
 import { TopBar } from './bar';
 import { SHOWN_ZONE } from './clock';
 import { ConnectScreen } from './connect';
+import { openArchive } from './archiveSheet';
 import { FreeCrosshair, scrollToLive } from './crosshair';
 import { closeTopSheet, confirmSheet, h, ltr, money, openSheet, put, toast, tone } from './dom';
 import { openIndicatorsSheet } from './editor';
@@ -56,6 +57,7 @@ const bar = new TopBar(
     days: () => look.days,
     loadDays: (days) => void loadDays(days),
     account: accountSheet,
+    data: () => openArchive(market),
     changed: () => changed(),
   },
   look.bar,

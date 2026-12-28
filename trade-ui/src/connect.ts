@@ -1,7 +1,6 @@
 import type { Market } from './market';
 import { native } from './native';
 import { h, ltr, put } from './dom';
-import { openArchive } from './archiveSheet';
 
 /** MetaTrader says nothing when it does not know a server; after this long the page does. */
 const LOGIN_LIMIT_MS = 120_000;
@@ -47,7 +46,6 @@ export class ConnectScreen {
       {},
       h('button', { class: 'wide main', type: 'button', onclick: () => this.onOffline() }, 'ورود آفلاین (بدون متاتریدر)'),
       h('p', { class: 'note' }, 'با داده‌های ذخیره‌شده روی دستگاه کار می‌کند؛ متاتریدر و پل آن لازم نیست.'),
-      h('button', { class: 'wide', type: 'button', onclick: () => openArchive(market) }, 'داده‌های ذخیره‌شده (ذخیره، به‌روزرسانی، حذف)'),
     );
     put(this.el, h('h1', {}, 'معامله با متاتریدر ۵'), h('p', { class: 'note' }, 'متاتریدر در پس‌زمینه اجرا می‌شود و دیده نمی‌شود.'), this.form, this.extra, this.progress, h('button', { class: 'wide', onclick: () => native.openPrograms() }, 'برنامه‌ها و نصب متاتریدر'));
     market.subscribe(() => this.draw());

@@ -36,6 +36,8 @@ export interface BarActions {
   /** The picture of the charts: what goes in it, then saved. */
   picture(): void;
   account(): void;
+  /** The data kept on the phone: save, update and delete. */
+  data(): void;
   /** Something the saved view holds changed. */
   changed(): void;
 }
@@ -85,6 +87,7 @@ export class TopBar {
       part('layers', 'اشیا', 'toolbar.objectTree'),
       part('replay', 'بازپخش', 'toolbar.replay'),
       tool('camera', 'عکس', () => this.actions.picture()),
+      tool('database', 'داده', () => this.actions.data()),
       part('settings', 'تنظیمات', 'toolbar.settings'),
       gap(),
       this.status,
