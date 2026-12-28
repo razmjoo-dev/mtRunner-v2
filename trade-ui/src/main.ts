@@ -9,7 +9,7 @@ import { openArchive } from './archiveSheet';
 import { FreeCrosshair, scrollToLive } from './crosshair';
 import { closeTopSheet, confirmSheet, h, ltr, money, openSheet, put, toast, tone } from './dom';
 import { openIndicatorsSheet } from './editor';
-import { Mt5Execution } from './execution';
+import { marksOnly, Mt5Execution } from './execution';
 import { icon } from './icons';
 import { savePicture, type PictureOptions } from './picture';
 import { playAlert, unlockSound } from './sound';
@@ -67,21 +67,15 @@ const bar = new TopBar(
   },
 );
 const panel = new TradePanel(market, (symbol) => void active()?.setSymbol(symbol), accountSheet);
-const crosshair = new FreeCrosshair(() => charts.keys());
-const crossButton = h('button', { class: `chart-button${look.crosshair ? ' on' : ''}`, title: 'نشانگر', 'aria-label': 'نشانگر', 'aria-pressed': String(look.crosshair) }, icon('crosshair'));
-const liveButton = h('button', { class: 'chart-button', title: 'کندل زنده', 'aria-label': 'رفتن به کندل زنده' }, icon('live'));
-const tools = h('div', { class: 'chart-tools' }, crossButton, panel.button, liveButton);
-const screen = h('main', { class: 'trade-screen' }, bar.el, h('div', { class: 'stage' }, h('div', { class: 'chart-holder' }, chartBox, tools), panel.el));
-
-/** دکمهٔ نشانگر: نمودار و اسیلاتور سر جایشان می‌مانند و نشانگر با انگشت جابه‌جا می‌شود. */
-function setCrosshair(on: boolean): void {
+// The crosshair has no button: a long press on a chart turns it on, a short tap turns it off (crosshair.ts).
+const crosshair = new FreeCrosshair(() => charts.keys(), (on) => {
   look.crosshair = on;
   keepLook();
-  crosshair.toggle(on);
-  crossButton.classList.toggle('on', on);
-  crossButton.setAttribute('aria-pressed', String(on));
-}
-crossButton.addEventListener('click', () => setCrosshair(!crosshair.enabled));
+});
+const liveButton = h('button', { class: 'chart-button', title: 'کندل زنده', 'aria-label': 'رفتن به کندل زنده' }, icon('live'));
+const tools = h('div', { class: 'chart-tools' }, panel.button, liveButton);
+const screen = h('main', { class: 'trade-screen' }, bar.el, h('div', { class: 'stage' }, h('div', { class: 'chart-holder' }, chartBox, tools), panel.el));
+
 liveButton.addEventListener('click', () => {
   if (!grid) return;
   scrollToLive(grid, crosshair.enabled);
@@ -214,6 +208,9 @@ function readView(known: (symbol: string) => boolean): WidgetGridLayoutContent |
     if (!kept) return null;
     const view: WidgetGridLayoutContent = kept.kind === 'grid' ? kept : { v: 1, kind: 'grid', layout: '1x1', sync: { ...DEFAULT_GRID_SYNC }, active: 0, cells: [kept as unknown as Cell] };
     const cells = view.cells as Cell[];
+    // The chart's settings are kept on their own, each chart under its place (persistSettings). A layout's copy can be older,
+    // and restoring it would put a setting back that the user changed: so the layout does not bring them.
+    for (const cell of cells) for (const key of ['settings', 'scaleMode', 'invertScale']) delete (cell as unknown as Record<string, unknown>)[key];
     const good = cells.find((cell) => known(cell.symbol ?? ''));
     if (!good) return null;
     // Another broker does not have every symbol of the last one.
@@ -284,7 +281,7 @@ async function build(): Promise<void> {
       }
     };
     // The crosshair as it was left: on, the charts hold still and the finger moves the line.
-    if (look.crosshair) setCrosshair(true);
+    if (look.crosshair) crosshair.toggle(true);
     keeping = true;
     changed();
   } catch (error) {
@@ -324,6 +321,16 @@ function adopt(widget: ChartWidget): void {
   });
   // A finger held on the chart pins a box of that bar's figures: not wanted here, and the chart has no switch for it.
   (chart as unknown as { interactionManager?: { setAltClickHandler?(handler: null): void } }).interactionManager?.setAltClickHandler?.(null);
+  // A position's line keeps its close button only: reversing is in the position's sheet, where it asks first.
+  chart.setTradingConfig({ lineButtons: { cancel: true, close: true, reverse: false, removeStops: true, trailStop: true, addStops: true } });
+  // The chart drops a confirmation of a position whenever the positions are said again. Their marks move with every tick, so
+  // only a change of the positions themselves may drop it (see Mt5Execution.publish).
+  const pending = widget as unknown as { dropConfirmation(about?: string): void };
+  const dropConfirmation = pending.dropConfirmation.bind(widget);
+  pending.dropConfirmation = (about?: string) => {
+    if (about === 'position' && marksOnly.on) return;
+    dropConfirmation(about);
+  };
   // Profit on the chart's tags is money, not a price: the chart writes it in the symbol's decimals each time it learns them.
   const inMoney = () => chart.setTradingConfig({ pricePrecision: undefined });
   chart.on('symbolInfoChange', () => queueMicrotask(inMoney));
