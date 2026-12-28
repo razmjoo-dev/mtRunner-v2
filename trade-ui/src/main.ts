@@ -208,9 +208,9 @@ function readView(known: (symbol: string) => boolean): WidgetGridLayoutContent |
     if (!kept) return null;
     const view: WidgetGridLayoutContent = kept.kind === 'grid' ? kept : { v: 1, kind: 'grid', layout: '1x1', sync: { ...DEFAULT_GRID_SYNC }, active: 0, cells: [kept as unknown as Cell] };
     const cells = view.cells as Cell[];
-    // The chart's settings are kept on their own, each chart under its place (persistSettings). A layout's copy can be older,
-    // and restoring it would put a setting back that the user changed: so the layout does not bring them.
-    for (const cell of cells) for (const key of ['settings', 'scaleMode', 'invertScale']) delete (cell as unknown as Record<string, unknown>)[key];
+    // The chart's settings are kept on their own, each chart under its place (persistSettings). A layout's copy of `settings`
+    // can be older, and restoring it would put back a setting the user changed. The scale mode is kept only by the layout.
+    for (const cell of cells) delete (cell as unknown as Record<string, unknown>).settings;
     const good = cells.find((cell) => known(cell.symbol ?? ''));
     if (!good) return null;
     // Another broker does not have every symbol of the last one.
@@ -336,6 +336,10 @@ function adopt(widget: ChartWidget): void {
   chart.on('symbolInfoChange', () => queueMicrotask(inMoney));
   inMoney();
   for (const event of ['indicatorAdd', 'indicatorRemove', 'stateChange', 'symbolChange', 'timeframeChange'] as const) chart.on(event, changed);
+  // A Chart Setting changed: its own store keeps it, and the view (the scale mode among it) is kept now as well.
+  widget.onSettingsChange(() => {
+    if (keeping) keepView();
+  });
   settle(widget);
 }
 
@@ -381,14 +385,18 @@ let saving = 0;
 const save = () => {
   if (keeping && grid) localStorage.setItem(VIEW, grid.getLayoutContent());
 };
+/** The view is kept a moment after the last change: one write, not one per change. */
+const keepView = (): void => {
+  clearTimeout(saving);
+  saving = window.setTimeout(save, 800);
+};
 document.addEventListener('visibilitychange', () => document.hidden && save());
 /** What a chart shows changed: MetaTrader is told what to send, and the view is kept. */
 function changed(): void {
   if (!keeping) return;
   market.setShown([...charts.keys()].map((widget) => ({ symbol: widget.getSymbol(), reads: library.reads(widget.getChart()) })));
   for (const symbol of new Set([...charts.keys()].map((widget) => widget.getSymbol()))) void market.spec(symbol).then(refresh, () => {});
-  clearTimeout(saving);
-  saving = window.setTimeout(save, 800);
+  keepView();
   library.onChange();
 }
 
