@@ -52,7 +52,11 @@ export type TimedDrawing = (
   behind?: boolean;
 };
 
-export type ToWorker = { type: 'load'; code: string } | RunRequest;
+/**
+ * The other indicators of the library, by id, as code: `ta.custom(id)` runs one of them inside this worker.
+ * `load` says which id this indicator has in the library, so a loop back to itself is found.
+ */
+export type ToWorker = { type: 'load'; id: string; code: string } | { type: 'library'; sources: Record<string, string> } | RunRequest;
 
 export type FromWorker =
   | { type: 'loaded'; descriptor: IndicatorDescriptor; timeframes: string[]; buttons: IndicatorButtons | null }
