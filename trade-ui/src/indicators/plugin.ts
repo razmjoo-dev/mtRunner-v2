@@ -2,7 +2,6 @@ import { IndicatorBase, IndicatorValueMap, timeframeToMs } from '@tradecanvas/ch
 import type { DataSeries, IndicatorComputeContext, IndicatorConfig, IndicatorDescriptor, IndicatorDrawing, IndicatorIntervalRead, IndicatorOutput, IndicatorPluginHost, IndicatorValue, TimeFrame } from '@tradecanvas/commons';
 import type { Columns, FromWorker, IndicatorButtons, RunRequest, TimedDrawing, TimePoint, ToWorker } from './protocol';
 import SandboxWorker from './worker?worker&inline';
-import { SHARED_LIBRARIES } from '../builtin';
 
 /** An indicator that takes longer than this for one run is stopped. */
 const RUN_LIMIT_MS = 6_000;
@@ -311,6 +310,6 @@ function start(id: string, code: string, events: IndicatorEvents): Promise<{ wor
         resolve({ worker, descriptor: data.descriptor, timeframes: data.timeframes, buttons: data.buttons });
       }
     };
-    worker.postMessage({ type: 'load', id, code, libraries: SHARED_LIBRARIES } satisfies ToWorker);
+    worker.postMessage({ type: 'load', id, code } satisfies ToWorker);
   });
 }

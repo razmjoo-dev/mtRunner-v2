@@ -46,7 +46,7 @@ function worker(id, code) {
   globalThis.self = scope;
   new Function(bundle)();
   const send = (message) => { posted.length = 0; scope.onmessage({ data: message }); return [...posted]; };
-  const loaded = send({ type: 'load', id, code, libraries: {} });
+  const loaded = send({ type: 'load', id, code });
   send({ type: 'library', sources: LIBRARY });
   return { send, loaded };
 }

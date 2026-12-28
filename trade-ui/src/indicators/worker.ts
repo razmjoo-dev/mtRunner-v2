@@ -45,10 +45,6 @@ let selfId = '';
 let library: Record<string, string> = {};
 /** Compiled library indicators, by id, for the code they were compiled from. */
 const others = new Map<string, { code: string; user: UserDefinition }>();
-/** The shared libraries the app ships, by name (`lib(name)`), sent with each load. */
-let libraries: Record<string, string> = {};
-/** Libraries already run, by name, for the code they ran from; `null` while one is still running (a loop). */
-const shared = new Map<string, { code: string; exports: Record<string, unknown> } | null>();
 /** The bars and `ta` of the run in progress, and the chain of indicators down to this one. */
 let running: { bars: unknown; ta: unknown } | null = null;
 let chain: string[] = [];
@@ -139,49 +135,6 @@ function placed(times: Float64Array): TimedDrawing[] {
   return JSON.parse(JSON.stringify(out)) as TimedDrawing[];
 }
 
-/**
- * Runs the code inside a function of its own, so a name it declares (`lib`, `defineIndicator`) cannot clash with
- * the ones given to it. The prefix is on the first line, so the line numbers of errors stay the same.
- */
-function runCode(code: string, names: string[], values: unknown[], source: string): void {
-  new Function(...names, `return (function () { "use strict";${code}\n})();\n//# sourceURL=${source}`)(...values);
-}
-
-/** Runs a library's code and returns what it gave to `defineLibrary`. */
-function libraryExports(code: string): Record<string, unknown> {
-  const found: { exports: Record<string, unknown> | null } = { exports: null };
-  const defineLibrary = (given: { name?: string; exports?: Record<string, unknown> }) => {
-    if (found.exports) throw new Error('One library a file: defineLibrary() was called twice.');
-    if (!given || typeof given.exports !== 'object' || given.exports === null) throw new Error('defineLibrary() needs an exports object.');
-    found.exports = given.exports;
-  };
-  runCode(code, ['defineLibrary', 'lib'], [defineLibrary, lib], 'library.js');
-  if (!found.exports) throw new Error('The library never called defineLibrary().');
-  return found.exports;
-}
-
-/**
- * `lib(name)`: what a shared library of the app gives (`defineLibrary({ name, exports })`), run once per code.
- * An indicator gets the library's functions here, so no code is copied into it.
- */
-function lib(name: unknown): Record<string, unknown> {
-  if (typeof name !== 'string') throw new Error("lib(name): the name is the text of a library, e.g. lib('backtest').");
-  const code = libraries[name];
-  if (code === undefined) throw new Error(`lib: there is no library "${name}".`);
-  const known = shared.get(name);
-  if (known?.code === code) return known.exports;
-  if (known === null) throw new Error(`lib: "${name}" leads back to itself.`);
-  shared.set(name, null);
-  try {
-    const exports = libraryExports(code);
-    shared.set(name, { code, exports });
-    return exports;
-  } catch (error) {
-    shared.delete(name);
-    throw error;
-  }
-}
-
 /** Runs the code and returns what it defined through `defineIndicator`. Throws when it does not define one. */
 function evaluate(code: string): UserDefinition {
   const found: { definition: UserDefinition | null } = { definition: null };
@@ -191,7 +144,7 @@ function evaluate(code: string): UserDefinition {
     if (!given.id || !given.name) throw new Error('defineIndicator() needs an id and a name.');
     found.definition = given;
   };
-  runCode(code, ['defineIndicator', 'lib'], [defineIndicator, lib], 'indicator.js');
+  new Function('defineIndicator', `"use strict";${code}\n//# sourceURL=indicator.js`)(defineIndicator);
   if (!found.definition) throw new Error('The code never called defineIndicator().');
   return found.definition;
 }
@@ -270,10 +223,9 @@ function custom(id: unknown, given: unknown): { lines: Record<string, unknown>; 
   }
 }
 
-function load(id: string, code: string, shipped: Record<string, string>): void {
+function load(id: string, code: string): void {
   definition = null;
   selfId = id;
-  libraries = shipped;
   const user = evaluate(code);
   definition = user;
   const timeframes = user.timeframes ?? [];
@@ -334,7 +286,7 @@ function run(request: RunRequest): void {
 
 self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
   try {
-    if (data.type === 'load') load(data.id, data.code, data.libraries);
+    if (data.type === 'load') load(data.id, data.code);
     else if (data.type === 'library') library = data.sources;
     else run(data);
   } catch (error) {
