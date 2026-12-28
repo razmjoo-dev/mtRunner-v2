@@ -5,16 +5,18 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const docs = (name) => readFileSync(new URL(`../docs/${name}`, import.meta.url), 'utf8');
-const LIB = docs('libraries/backtest.js');
-const HBT = docs('indicators/hboxBacktest.js');
-const HBOX = docs('indicators/hboxMTF.js');
-const { backtest } = new Function(`${LIB}\nreturn { backtest };`)();
+const shipped = (name) => readFileSync(new URL(`../src/builtin/${name}`, import.meta.url), 'utf8');
+const LIB = shipped('libraries/backtest.js');
+const HBT = shipped('indicators/hboxBacktest.js');
+const HBOX = shipped('indicators/hboxMTF.js');
+// The library as the app runs it: defineLibrary() gives its exports.
+const { backtest } = (() => { let given = null; new Function('defineLibrary', LIB)((exported) => { given = exported; }); return given.exports; })();
 
 // The Box Break indicator is kept as it was: the library is a copy, not a change to it.
 assert.equal(readFileSync(new URL('../docs/indicators/boxBreak.js', import.meta.url), 'utf8').includes('backtest'), false, 'Box Break is not the library');
-// The indicator file carries the library exactly, so pasting the library is the same as using the file.
-assert.ok(HBT.startsWith(LIB.trimEnd()), 'the indicator file starts with the library, unchanged');
+// The Hoshdar backtest reads the library with lib(), not a copy of it.
+assert.equal(HBT.includes('function backtest('), false, 'the indicator has no copy of the library');
+assert.ok(/const \{ backtest, [^}]* \} = lib\('backtest'\);/.test(HBT), "the indicator takes the library with lib('backtest')");
 
 const MIN = 60000;
 const IRAN_MIDNIGHT = Date.parse('2026-12-01T20:30:00Z');
@@ -111,7 +113,9 @@ const dir = mkdtempSync(join(tmpdir(), 'bt-'));
 const out = join(dir, 'worker.js');
 buildSync({ entryPoints: [new URL('../src/indicators/worker.ts', import.meta.url).pathname], bundle: true, format: 'iife', platform: 'browser', outfile: out, logLevel: 'warning' });
 const bundle = readFileSync(out, 'utf8');
-const LIBRARY = { 'js:hbox': HBOX, 'js:bt': HBT };
+// As the app sends them: the shipped libraries with each load, the indicators' code (shipped or the user's) for ta.custom.
+const LIBRARY = { 'builtin:hboxMTF': HBOX, 'builtin:hboxBacktest': HBT };
+const SHIPPED = { backtest: LIB };
 
 function worker(id, code) {
   const posted = [];
@@ -119,7 +123,7 @@ function worker(id, code) {
   globalThis.self = scope;
   new Function(bundle)();
   const send = (message) => { posted.length = 0; scope.onmessage({ data: message }); return [...posted]; };
-  const loaded = send({ type: 'load', id, code });
+  const loaded = send({ type: 'load', id, code, libraries: SHIPPED });
   send({ type: 'library', sources: LIBRARY });
   return { loaded, send };
 }
@@ -142,13 +146,13 @@ const run = (w, params = {}) => {
   return result;
 };
 
-const hbox = worker('js:hbox', HBOX);
+const hbox = worker('builtin:hboxMTF', HBOX);
 assert.equal(hbox.loaded[0].type, 'loaded');
 const colours = run(hbox, { InpSmoother: 5, InpShowBox: false });
 assert.equal(colours.type, 'result', JSON.stringify(colours));
 const colour = (i) => (Number.isFinite(colours.lines.rising[i]) ? 1 : Number.isFinite(colours.lines.falling[i]) ? -1 : 0);
 
-const bt = worker('js:bt', HBT);
+const bt = worker('builtin:hboxBacktest', HBT);
 assert.equal(bt.loaded[0].type, 'loaded', JSON.stringify(bt.loaded));
 const result = run(bt);
 assert.equal(result.type, 'result', JSON.stringify(result));

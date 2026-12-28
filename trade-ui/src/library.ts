@@ -1,6 +1,7 @@
 import type { Chart, TimeFrame } from '@tradecanvas/chart';
 import type { IndicatorButtons } from './indicators/protocol';
 import { SandboxIndicator, type IndicatorEvents, type IndicatorProblem } from './indicators/plugin';
+import { SHIPPED_INDICATORS } from './builtin';
 
 /** An indicator's code, kept on the phone. */
 export interface Script {
@@ -13,8 +14,8 @@ export interface Script {
 }
 
 const KEY = 'mt5:indicators';
-/** The indicators the app comes with: none for now. Indicators are typed in, or pasted in as code. */
-const BUILT_IN: Script[] = [];
+/** The indicators the app comes with: the files in `src/builtin/indicators`. Their name is their file's until they compile. */
+const BUILT_IN: Script[] = SHIPPED_INDICATORS.map(({ id, code }) => ({ id, name: id, code, builtIn: true }));
 /** Removed indicators: a copy kept on the phone from an earlier version is dropped, not shown. */
 const REMOVED = ['js:boxBreak'];
 
@@ -113,8 +114,11 @@ export class Library {
   async loadAll(): Promise<SandboxIndicator[]> {
     await Promise.all(this.scripts.map(async ({ id, code }) => {
       try {
-        this.plugins.set(id, await this.compile(id, code));
+        const plugin = await this.compile(id, code);
+        this.plugins.set(id, plugin);
         this.compiled.set(id, code);
+        const script = this.get(id);
+        if (script?.builtIn) script.name = plugin.descriptor.name;
       } catch (problem) {
         this.problems.set(id, problem as IndicatorProblem);
       }
