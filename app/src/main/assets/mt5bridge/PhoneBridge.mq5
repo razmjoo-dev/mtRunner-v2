@@ -359,7 +359,16 @@ bool Bars_(const Request &r)
    MqlRates rates[];
    ArraySetAsSeries(rates, false);
    ResetLastError();
-   int copied = before > 0 ? CopyRates(s, tf, (datetime)(before - 1), count, rates) : CopyRates(s, tf, 0, count, rates);
+   // "before" pages backwards: start at the newest bar strictly before that time and go back "count" bars.
+   // CopyRates with a start TIME copies forward in time, so that call returned the wrong bars for every page after the first.
+   int copied = 0;
+   if(before > 0)
+     {
+      int shift = iBarShift(s, tf, (datetime)(before - 1), false);
+      copied = shift < 0 ? 0 : CopyRates(s, tf, shift, count, rates);
+     }
+   else
+      copied = CopyRates(s, tf, 0, count, rates);
    if(copied < count && !late)
      {
       // Fewer than asked for: either the terminal is still fetching, or the history starts here.
