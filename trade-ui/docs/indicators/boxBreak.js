@@ -25,6 +25,45 @@ const MINUTE = 60000;
 /** ساعت ایران (+۰۳:۳۰): روز معاملاتی همان روز ساعت ایران است. */
 const IRAN = 12600000;
 
+/** هموار کردن وایلدری-نمایی به سبک hboxMTF: مقدار اول از یک میانگین می‌آید. */
+function smooth(values, first, period, alpha, seed) {
+  const out = new Float64Array(values.length);
+  out[first] = seed / period;
+  for (let i = first + 1; i < values.length; i++) out[i] = alpha * values[i] + (1 - alpha) * out[i - 1];
+  return out;
+}
+
+/**
+ * کپی ComputeUpDown() هشدارباکس (hboxMTF). کندل سفید یعنی up > down، خاکستری یعنی غیر آن.
+ * هر اندیکاتور جدا اجرا می‌شود و به بافر بقیه دسترسی ندارد، پس این محاسبه اینجا تکرار شده است.
+ */
+function upDown(bars, smoother) {
+  const n = bars.length;
+  const period = Math.max(1, smoother);
+  if (n < period + 2) return { up: new Float64Array(n), down: new Float64Array(n) };
+  const first = period - 1;
+  const alpha = 2 / (period + 1);
+  const ys = new Float64Array(n);
+  for (let i = 0; i < n; i++) ys[i] = (bars.high[i] + bars.low[i] + bars.close[i] * 2) / 4;
+  let sum = 0;
+  for (let i = 0; i < period; i++) sum += ys[i];
+  const mean = smooth(ys, first, period, alpha, sum);
+  const raw = new Float64Array(n);
+  for (let i = first; i < n; i++) {
+    let total = 0;
+    for (let k = 0; k < period; k++) total += ys[i - k];
+    const average = total / period;
+    let squares = 0;
+    for (let k = 0; k < period; k++) squares += (ys[i - k] - average) ** 2;
+    const deviation = Math.sqrt(squares / period);
+    raw[i] = deviation !== 0 ? ((ys[i] - mean[i]) * 200) / deviation : 0;
+  }
+  const line = smooth(raw, first, period, alpha, raw[first]);
+  const up = smooth(line, first, period, alpha, line[first]);
+  const down = smooth(up, first, period, alpha, up[first]);
+  return { up, down };
+}
+
 const dayOf = (time) => Math.floor((time + IRAN) / DAY);
 /** دقیقهٔ روز به وقت ایران (۰ تا ۱۴۳۹). */
 const minuteOf = (time) => Math.floor((((time + IRAN) % DAY) + DAY) % DAY / MINUTE);
@@ -69,6 +108,9 @@ defineIndicator({
       label: 'تأیید شکست',
     },
     InpMaxBars: { default: 0, kind: 'int', min: 0, label: 'عمر سطح (کندل، ۰ = بی‌پایان)' },
+    // تأیید با رنگ کندل هشدارباکس: کندل سفید فقط شکست خرید، کندل خاکستری فقط شکست فروش.
+    InpHboxFilter: { default: false, label: 'تأیید ورود با رنگ کندل هشدارباکس (سفید: فقط خرید، خاکستری: فقط فروش)' },
+    InpHboxSmoother: { default: 5, kind: 'int', min: 1, max: 200, label: 'هشدارباکس: Smoother' },
     // حد ضرر و حد سود
     InpStop: {
       default: 'auto',
@@ -140,6 +182,9 @@ defineIndicator({
     const perStep = Math.max(STEP, inputs.InpLotAmount);
     // حد کال: سرمایهٔ اولیه منهای درصد ضرر. رسیدن سرمایه به این عدد یعنی کال مارجین، نسبت به بالانس اولیه.
     const callLevel = capital * (1 - Math.min(100, Math.max(0, inputs.InpCallPercent)) / 100);
+    const hbox = inputs.InpHboxFilter ? upDown(bars, inputs.InpHboxSmoother) : null;
+    /** کندل سفید؟ (بالای هشدارباکس از پایینش بیشتر است) */
+    const white = (i) => hbox.up[i] > hbox.down[i];
 
     // بازهٔ معاملات بر حسب دقیقهٔ روز به وقت ایران.
     const startAt = count(inputs.InpStartHour, 23) * 60 + count(inputs.InpStartMinute, 59);
@@ -256,6 +301,9 @@ defineIndicator({
           entry = close;
         }
 
+        // تأیید رنگ: خرید فقط روی کندل سفید، فروش فقط روی کندل خاکستری. شکست ردشده، جعبه را تمام نمی‌کند.
+        if (side && hbox && (side === 'buy' ? !white(i) : white(i))) side = null;
+
         if (!side) {
           // بین دو سطح: هیچ معامله‌ای ساخته نمی‌شود.
           if (inputs.InpMaxBars > 0 && i - pool.from >= inputs.InpMaxBars) {
@@ -268,6 +316,8 @@ defineIndicator({
         // سطحی که شکست، تا همین کندل کشیده می‌شود و سطح دیگر کنار می‌رود.
         levels.push({ ...pool, to: i, day: dayOf(bars.time[i]) });
         const range = pool.high - pool.low;
+        // حد ضرر خودکار دقیقاً روی انتهای جعبه: کف برای خرید، سقف برای فروش. اسپرد در ورود است، نه در فاصلهٔ حد ضرر.
+        const edge = side === 'buy' ? pool.low : pool.high;
         pool = null;
 
         if (dead) continue;
@@ -276,7 +326,7 @@ defineIndicator({
         const lots = lotsFor(balance, entry);
         if (lots < STEP) continue;
         const dir = side === 'buy' ? 1 : -1;
-        const slDistance = inputs.InpStop === 'manual' ? inputs.InpSlPoints * point : inputs.InpStop === 'auto' ? range : 0;
+        const slDistance = inputs.InpStop === 'manual' ? inputs.InpSlPoints * point : inputs.InpStop === 'auto' ? Math.abs(entry - edge) : 0;
         const tpBase = inputs.InpTarget === 'manual' ? inputs.InpTpPoints * point : inputs.InpTarget === 'auto' ? range * inputs.InpTpMultiple : 0;
         // جبران: حد سود به اندازهٔ کمیسیون (به ازای این حجم) دورتر می‌شود. اسپرد خودش در قیمت ورود است
         // (خرید با اسک باز می‌شود و فروش با ask بسته می‌شود)، پس دوباره اضافه نمی‌شود.

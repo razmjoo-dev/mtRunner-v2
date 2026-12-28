@@ -109,4 +109,51 @@ assert.equal(buyCount(f6), 2, 'no trade after the call');
 const f7 = calc(floatRows([[4015, 4015, 4013.5, 4015], [4015, 5020, 4015, 5015], [5015, 5020, 5015, 5015]]), floatBase);
 assert.equal(cell(f7, 'وضعیت حساب'), 'سالم', 'no call above the level');
 assert.equal(cell(f7, 'موجودی پایان'), '1,501.90', 'target reached: 502 + 1000, less spread 0.10 and two commissions of 0.05');
+
+// ---- حد ضرر خودکار دقیقاً روی انتهای جعبه، با اسپرد روشن ----
+const lineAt = (r) => r.drawings.filter((d) => d.kind === 'line' && d.width === 1 && d.lineStyle === 'solid' && d.color === base.InpLostColor).map((d) => d.from.value);
+const edgeRun = { InpStop: 'auto', InpTarget: 'off', InpSpread: 10, InpCommission: 0, InpShowPips: true };
+// Buy: box 4000–4004, breakout closes 4010, ask 4010.10. The stop is the box low, 4000 (not 4000.10).
+const edgeBuy = make((i) => (i < 10 ? [4000, 4004, 4000, 4002] : i === 10 ? [4009, 4010, 4008, 4010] : [4010, 4011, 4009, 4010]));
+assert.deepEqual(lineAt(calc(edgeBuy, edgeRun)).map((v) => Number(v.toFixed(6))), [4000], 'buy stop on the box low');
+// Sell: box 4000–4004, breakdown closes 3990. The stop is the box high, 4004.
+const edgeSell = make((i) => (i < 10 ? [4000, 4004, 4000, 4002] : i === 10 ? [4000, 4000, 3989, 3990] : [3990, 3991, 3989, 3990]));
+assert.deepEqual(lineAt(calc(edgeSell, edgeRun)).map((v) => Number(v.toFixed(6))), [4004], 'sell stop on the box high');
+
+// ---- تأیید رنگ کندل هشدارباکس ----
+// کپی ComputeUpDown() همان بالا، فقط برای مقایسه: رنگ هر کندل.
+const smoothT = (v, first, period, alpha, seed) => { const o = new Float64Array(v.length); o[first] = seed / period; for (let i = first + 1; i < v.length; i++) o[i] = alpha * v[i] + (1 - alpha) * o[i - 1]; return o; };
+const colourOf = (b, period) => {
+  const n = b.length; const first = period - 1; const alpha = 2 / (period + 1);
+  const ys = new Float64Array(n); for (let i = 0; i < n; i++) ys[i] = (b.high[i] + b.low[i] + b.close[i] * 2) / 4;
+  let sum = 0; for (let i = 0; i < period; i++) sum += ys[i];
+  const mean = smoothT(ys, first, period, alpha, sum); const raw = new Float64Array(n);
+  for (let i = first; i < n; i++) { let t = 0; for (let k = 0; k < period; k++) t += ys[i - k]; const avg = t / period; let q = 0; for (let k = 0; k < period; k++) q += (ys[i - k] - avg) ** 2; const dev = Math.sqrt(q / period); raw[i] = dev !== 0 ? ((ys[i] - mean[i]) * 200) / dev : 0; }
+  const line = smoothT(raw, first, period, alpha, raw[first]); const up = smoothT(line, first, period, alpha, line[first]); const down = smoothT(up, first, period, alpha, up[first]);
+  return (i) => up[i] > down[i];
+};
+// A deterministic walk: 400 five-minute bars.
+let seed = 7;
+const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+const walk = { length: 400, time: [], open: [], high: [], low: [], close: [], volume: [] };
+let price = 4000;
+for (let i = 0; i < 400; i++) {
+  const o = price; price += (rnd() - 0.5) * 6; const h = Math.max(o, price) + rnd() * 2; const l = Math.min(o, price) - rnd() * 2;
+  walk.time.push(start + i * 5 * MIN); walk.open.push(o); walk.high.push(h); walk.low.push(l); walk.close.push(price); walk.volume.push(1);
+}
+const colourRun = { InpStop: 'auto', InpTarget: 'auto', InpSpread: 0, InpCommission: 0, InpLotEvery: 100000, InpLotAmount: 0.01, InpHboxSmoother: 5 };
+const hits = (r, key) => r[key].map((v, i) => (v != null ? i : -1)).filter((i) => i >= 0);
+const white = colourOf(walk, 5);
+const offRun = calc(walk, { ...colourRun, InpHboxFilter: false });
+const onRun = calc(walk, { ...colourRun, InpHboxFilter: true });
+const offBuys = hits(offRun, 'buy'), offSells = hits(offRun, 'sell');
+const onBuys = hits(onRun, 'buy'), onSells = hits(onRun, 'sell');
+assert.ok(offBuys.length + offSells.length > 0, 'the walk has breakouts');
+assert.ok(onBuys.every((i) => white(i)), 'with the filter, every buy is on a white candle');
+assert.ok(onSells.every((i) => !white(i)), 'with the filter, every sell is on a grey candle');
+assert.ok(onBuys.length + onSells.length > 0, 'some breaks survive the filter');
+// The switch off means the old behaviour, same as leaving it out.
+assert.deepEqual(hits(calc(walk, colourRun), 'buy'), offBuys, 'filter off = default');
+assert.deepEqual(hits(calc(walk, colourRun), 'sell'), offSells, 'filter off = default (sell)');
+console.log(`hbox filter: buys ${offBuys.length}→${onBuys.length}, sells ${offSells.length}→${onSells.length}`);
 console.log('boxBreak: all right');
