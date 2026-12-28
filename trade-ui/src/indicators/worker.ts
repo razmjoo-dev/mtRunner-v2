@@ -163,6 +163,33 @@ function defaultsOf(user: UserDefinition): Record<string, unknown> {
   return Object.fromEntries(Object.entries(user.inputs ?? {}).map(([name, input]) => [name, input.default]));
 }
 
+/** The library's code of `key`, compiled once per code. */
+function compiled(key: string): { code: string; user: UserDefinition } {
+  const code = library[key] as string;
+  let entry = others.get(key);
+  if (!entry || entry.code !== code) {
+    entry = { code, user: evaluate(code) };
+    others.set(key, entry);
+  }
+  return entry;
+}
+
+/**
+ * The library key of the indicator `id` names: its key in the library, or the `id` its code defines
+ * (`defineIndicator({ id })`, the name the docs use). A key of the form `js:…` is what the editor gives.
+ */
+function resolve(id: string): string | null {
+  if (library[id] !== undefined) return id;
+  for (const key of Object.keys(library)) {
+    try {
+      if (compiled(key).user.id === id) return key;
+    } catch {
+      // A library indicator whose code is broken is not the one asked for.
+    }
+  }
+  return null;
+}
+
 /**
  * `ta.custom(id, inputs)`: another indicator of the library, run on the same bars with its own defaults
  * (the given inputs change them). It gives its lines, and its declared range, so a reader knows what the
@@ -171,15 +198,11 @@ function defaultsOf(user: UserDefinition): Record<string, unknown> {
 function custom(id: unknown, given: unknown): { lines: Record<string, unknown>; range: [number, number] | null } {
   if (typeof id !== 'string') throw new Error('ta.custom(id, inputs): the id is the text of an indicator.');
   if (!running) throw new Error('ta.custom() works inside calculate() only.');
-  if (chain.includes(id)) throw new Error(`ta.custom: "${id}" leads back to itself (${[...chain, id].join(' → ')}).`);
   if (chain.length > MOST_NESTED) throw new Error(`ta.custom: more than ${MOST_NESTED} indicators inside each other.`);
-  const code = library[id];
-  if (code === undefined) throw new Error(`ta.custom: there is no indicator "${id}" in the library.`);
-  let entry = others.get(id);
-  if (!entry || entry.code !== code) {
-    entry = { code, user: evaluate(code) };
-    others.set(id, entry);
-  }
+  const key = resolve(id);
+  if (key === null) throw new Error(`ta.custom: there is no indicator "${id}" in the library.`);
+  if (chain.includes(key)) throw new Error(`ta.custom: "${id}" leads back to itself (${[...chain, key].join(' → ')}).`);
+  const entry = compiled(key);
   const { user } = entry;
   // Its timeframes are loaded only when this indicator lists them too: nothing is fetched in the middle of a run.
   for (const tf of user.timeframes ?? []) {
@@ -188,7 +211,7 @@ function custom(id: unknown, given: unknown): { lines: Record<string, unknown>; 
   const overrides = given && typeof given === 'object' ? (given as Record<string, unknown>) : {};
   const inputs = { ...defaultsOf(user), ...overrides };
   const saved = chain;
-  chain = [...chain, id];
+  chain = [...chain, key];
   try {
     const result = user.calculate({ bars: running.bars, inputs, ta: running.ta, mtf: around.mtf, chart: around.chart }) as Record<string, unknown>;
     const lines: Record<string, unknown> = { ...result };

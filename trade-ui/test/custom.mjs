@@ -96,4 +96,4 @@ const timeframe = run(worker('needsHourly', NEEDS_HOURLY));
 assert.equal(timeframe.type, 'failed');
 assert.match(timeframe.message, /reads 1h/);
 
-console.log('custom: all right');
+process.stdout.write('custom: all right\n');
