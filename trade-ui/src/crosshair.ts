@@ -80,7 +80,10 @@ export class FreeCrosshair {
   private arm(widget: ChartWidget): void {
     if (this.holds.has(widget)) return;
     const slot = widget.getSlot('chart');
-    if (!slot) return;
+    // The slot takes no touch of its own (pointer-events: none): the chart's container under it does, and the press
+    // comes to it first (capture), so the chart's own handlers cannot keep the long press from it.
+    const target = slot?.parentElement ?? null;
+    if (!slot || !target) return;
     let held: { id: number; x: number; y: number; timer: number; event: PointerEvent } | null = null;
     /** The last short, still press: a second one soon after, on the same place, turns the crosshair on. */
     let lastTap: { time: number; x: number; y: number } | null = null;
@@ -117,18 +120,18 @@ export class FreeCrosshair {
     const menu = (event: Event) => {
       if (this.on || Date.now() - this.heldAt < 1000) event.preventDefault();
     };
-    slot.addEventListener('pointerdown', down);
-    slot.addEventListener('pointermove', move);
-    slot.addEventListener('pointerup', up);
-    slot.addEventListener('pointercancel', up);
-    slot.addEventListener('contextmenu', menu);
+    target.addEventListener('pointerdown', down, true);
+    target.addEventListener('pointermove', move, true);
+    target.addEventListener('pointerup', up, true);
+    target.addEventListener('pointercancel', up, true);
+    target.addEventListener('contextmenu', menu, true);
     this.holds.set(widget, () => {
       cancel();
-      slot.removeEventListener('pointerdown', down);
-      slot.removeEventListener('pointermove', move);
-      slot.removeEventListener('pointerup', up);
-      slot.removeEventListener('pointercancel', up);
-      slot.removeEventListener('contextmenu', menu);
+      target.removeEventListener('pointerdown', down, true);
+      target.removeEventListener('pointermove', move, true);
+      target.removeEventListener('pointerup', up, true);
+      target.removeEventListener('pointercancel', up, true);
+      target.removeEventListener('contextmenu', menu, true);
     });
   }
 

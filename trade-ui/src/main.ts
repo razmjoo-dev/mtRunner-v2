@@ -5,6 +5,7 @@ import './style.css';
 import { TopBar } from './bar';
 import { SHOWN_ZONE } from './clock';
 import { ConnectScreen } from './connect';
+import * as archive from './archive';
 import { openArchive } from './archiveSheet';
 import { FreeCrosshair, scrollToLive } from './crosshair';
 import { closeTopSheet, confirmSheet, h, ltr, money, openSheet, put, readNumber, toast, tone } from './dom';
@@ -81,16 +82,20 @@ const venueNow = (): Venue => {
   return demoView && widget && executions.get(widget) === 'demo' ? demoView : live;
 };
 const panel = new TradePanel(market, venueNow, (symbol) => void active()?.setSymbol(symbol), accountSheet);
-// The crosshair has no button: a long press on a chart turns it on, a short tap turns it off (crosshair.ts).
+// The crosshair: a long press on a chart turns it on and a short tap turns it off (crosshair.ts). This button does the same.
+const crossButton = h('button', { class: `chart-button${look.crosshair ? ' on' : ''}`, title: 'نشانگر', 'aria-label': 'نشانگر', 'aria-pressed': String(look.crosshair) }, icon('crosshair'));
 const crosshair = new FreeCrosshair(() => charts.keys(), (on) => {
   look.crosshair = on;
   keepLook();
+  crossButton.classList.toggle('on', on);
+  crossButton.setAttribute('aria-pressed', String(on));
 });
+crossButton.addEventListener('click', () => crosshair.toggle(!crosshair.enabled));
 const liveButton = h('button', { class: 'chart-button', title: 'کندل زنده', 'aria-label': 'رفتن به کندل زنده' }, icon('live'));
 // The drawing tools are the chart's own; this button opens them from beside the others, out of the bar.
 const drawButton = h('button', { class: 'chart-button', title: 'ابزار رسم', 'aria-label': 'ابزار رسم' }, icon('draw'));
 drawButton.addEventListener('click', () => (document.querySelector<HTMLElement>('.chart .tcw-grid-cell-active') ?? document.querySelector<HTMLElement>('.chart .tcw-grid-cell'))?.querySelector<HTMLElement>('.tcw-sidebar-fab')?.click());
-const tools = h('div', { class: 'chart-tools' }, drawButton, panel.button, liveButton);
+const tools = h('div', { class: 'chart-tools' }, crossButton, drawButton, panel.button, liveButton);
 const screen = h('main', { class: 'trade-screen' }, bar.el, h('div', { class: 'stage' }, h('div', { class: 'chart-holder' }, chartBox, tools), panel.el));
 
 liveButton.addEventListener('click', () => {
@@ -250,11 +255,17 @@ async function build(): Promise<void> {
   try {
     const [symbols] = await Promise.all([market.loadSymbols(), library.loadAll()]);
     if (symbols.length === 0) throw new Error(market.offline ? 'هنوز داده‌ای روی دستگاه ذخیره نشده. اول با متاتریدر داده ذخیره کنید.' : 'بروکر هیچ نمادی نداده است.');
-    const view = readView((name) => symbols.some((s) => s.name === name));
+    // Offline, a chart shows only what was saved: a layout that points at a timeframe with no saved bars is not restored.
+    const saved = market.offline ? await archive.list() : [];
+    const hasSaved = (name: string | undefined, frame: string | undefined) => saved.some((s) => s.symbol === name && s.timeframe === frame);
+    let view = readView((name) => symbols.some((s) => s.name === name));
+    if (market.offline && (view?.cells as Cell[] | undefined)?.some((cell) => !hasSaved(cell.symbol, cell.timeframe))) view = null;
     const first = (view?.cells as Cell[] | undefined)?.[0];
     const watched = symbols.filter((s) => s.watched);
     const symbol = first?.symbol || (watched.find((s) => /^EURUSD/i.test(s.name)) ?? watched[0] ?? symbols[0]).name;
-    const timeframe = first?.timeframe && CHART_TIMEFRAMES.includes(first.timeframe) ? first.timeframe : '5m';
+    const timeframe = market.offline
+      ? (first?.timeframe && hasSaved(symbol, first.timeframe) ? first.timeframe : archive.SAVED_TIMEFRAMES.find((frame) => hasSaved(symbol, frame)) ?? '5m')
+      : first?.timeframe && CHART_TIMEFRAMES.includes(first.timeframe) ? first.timeframe : '5m';
     await market.knowClock([...new Set([symbol, ...watched.slice(0, 12).map((s) => s.name)])]);
 
     put(root, screen);

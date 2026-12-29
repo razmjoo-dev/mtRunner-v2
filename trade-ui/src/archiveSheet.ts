@@ -1,4 +1,3 @@
-import type { TimeFrame } from '@tradecanvas/chart';
 import * as archive from './archive';
 import { SAVED_TIMEFRAMES } from './archive';
 import { confirmSheet, h, openSheet, put, toast } from './dom';
@@ -15,9 +14,6 @@ export function openArchive(market: Market): void {
   const online = () => market.running && market.live?.connected === true;
 
   const symbol = h('select', { 'aria-label': 'نماد' });
-  const timeframe = h('select', { 'aria-label': 'تایم‌فریم' });
-  for (const frame of SAVED_TIMEFRAMES) put(timeframe, h('option', { value: frame }, frame));
-  timeframe.value = '5m';
   const days = h('input', { type: 'number', min: '1', max: '400', inputmode: 'numeric', value: '30', 'aria-label': 'تعداد روز معاملاتی' });
   const note = h('p', { class: 'note' });
   const saveButton = h('button', { class: 'wide main', type: 'button' }, 'ذخیرهٔ داده');
@@ -90,14 +86,22 @@ export function openArchive(market: Market): void {
     if (!symbol.value) return say('نماد را انتخاب کنید.', true);
     if (!(wanted >= 1 && wanted <= 400)) return say('تعداد روز باید بین ۱ و ۴۰۰ باشد.', true);
     saveButton.disabled = true;
+    // Every timeframe kept on the phone is saved, each for the same number of trading days. One that fails does not stop the others.
+    const done: string[] = [];
+    const failed: string[] = [];
     try {
-      say('در حال خواندن از متاتریدر…');
-      const count = await archive.save(market, symbol.value, timeframe.value as TimeFrame, wanted, (text) => say(text));
-      say(`${count.toLocaleString('en-US')} کندل ذخیره شد.`);
-      toast('داده ذخیره شد.');
+      for (const frame of SAVED_TIMEFRAMES) {
+        try {
+          say(`${frame}: در حال خواندن از متاتریدر…`);
+          const count = await archive.save(market, symbol.value, frame, wanted, (text) => say(`${frame} · ${text}`));
+          done.push(`${frame} (${count.toLocaleString('en-US')} کندل)`);
+        } catch (error) {
+          failed.push(`${frame}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+      say(failed.length === 0 ? `ذخیره شد: ${done.join('، ')}.` : `ذخیره شد: ${done.join('، ') || '—'}. ناموفق: ${failed.join(' | ')}`, failed.length > 0);
+      toast(failed.length === 0 ? 'داده ذخیره شد.' : 'بعضی تایم‌فریم‌ها ذخیره نشدند.', failed.length > 0);
       await draw();
-    } catch (error) {
-      say(error instanceof Error ? error.message : String(error), true);
     } finally {
       saveButton.disabled = false;
     }
@@ -107,9 +111,8 @@ export function openArchive(market: Market): void {
     sheet.body,
     usage,
     h('h3', {}, 'ذخیرهٔ داده جدید'),
-    h('p', { class: 'note' }, 'تعداد روز معاملاتی را بنویسید؛ همان تعداد کندل از آخرین کندل به عقب خوانده و روی دستگاه ذخیره می‌شود.'),
+    h('p', { class: 'note' }, `تعداد روز معاملاتی را بنویسید؛ برای همهٔ تایم‌فریم‌های ${SAVED_TIMEFRAMES.join('، ')} همان تعداد روز از آخرین کندل به عقب خوانده و ذخیره می‌شود.`),
     h('label', { class: 'field' }, h('span', {}, 'نماد'), symbol),
-    h('label', { class: 'field' }, h('span', {}, 'تایم‌فریم'), timeframe),
     h('label', { class: 'field' }, h('span', {}, 'تعداد روز معاملاتی'), days),
     note,
     saveButton,
