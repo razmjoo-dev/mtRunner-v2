@@ -12,6 +12,13 @@ const NAME = 'mt5-archive';
 const PAGE = 5000;
 /** A safety stop: this many pages at most in one save or update. */
 const MOST_PAGES = 400;
+/**
+ * MetaTrader answers an empty page only after it has waited for its own history (about 15 s). A symbol or timeframe
+ * it has not loaded yet comes back empty at first; asking again after a pause gets the bars once it has them.
+ */
+const EMPTY_TRIES = 4;
+const EMPTY_WAIT_MS = 3000;
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export interface SavedSeries {
   key: string;
@@ -98,7 +105,13 @@ async function fetchBars(market: Market, symbol: string, timeframe: TimeFrame, d
   const dayset = new Set<number>();
   let before: number | undefined;
   for (let page = 0; page < MOST_PAGES; page++) {
-    const bars = (await market.bars(symbol, timeframe, PAGE, before)).slice().sort((a, b) => a.time - b.time);
+    let bars = (await market.bars(symbol, timeframe, PAGE, before)).slice().sort((a, b) => a.time - b.time);
+    for (let retry = 1; bars.length === 0 && retry < EMPTY_TRIES; retry++) {
+      progress(`${symbol} ${timeframe}: متاتریدر هنوز کندلی نداده، تلاش دوباره (${retry + 1} از ${EMPTY_TRIES})`);
+      await wait(EMPTY_WAIT_MS);
+      bars = (await market.bars(symbol, timeframe, PAGE, before)).slice().sort((a, b) => a.time - b.time);
+    }
+    // Still nothing: on a first page MetaTrader has no bars of this symbol and timeframe; later, it has no more older ones.
     if (bars.length === 0) break;
     const oldest = bars[0].time;
     for (const bar of bars) {
@@ -122,7 +135,7 @@ export async function save(market: Market, symbol: string, timeframe: TimeFrame,
   const row = market.symbols.find((s) => s.name === symbol) ?? { name: symbol, description: spec.description, path: spec.path, watched: false };
   const bars = await fetchBars(market, symbol, timeframe, days, 0, progress);
   const packed = pack(bars);
-  if (packed.time.length === 0) throw new Error(`برای ${symbol} ${timeframe} کندلی از متاتریدر نیامد.`);
+  if (packed.time.length === 0) throw new Error(`برای ${symbol} ${timeframe} کندلی از متاتریدر نیامد. متاتریدر را باز کنید، نماد را در Market Watch ببینید و چند لحظه بعد دوباره امتحان کنید.`);
   const key = keyOf(symbol, timeframe);
   await putSeries({ key, symbol, timeframe, wanted: days, savedAt: Date.now(), time: packed.time, values: packed.values });
   await run('symbols', 'readwrite', (objects) => objects.put({ symbol, row, spec } satisfies SavedSymbol));
