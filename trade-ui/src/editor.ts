@@ -20,7 +20,7 @@ export function openIndicatorsSheet(library: Library): void {
         return h(
           'div',
           { class: 'item' },
-          h('button', { class: 'item-main', onclick: () => openEditor(library, script.id) }, h('span', { class: 'grow' }, h('bdi', { class: 'strong' }, script.name), problem ? h('small', { class: 'bad' }, h('bdi', {}, problemText(problem))) : h('small', {}, script.builtIn ? 'بازنویسی اندیکاتور متاتریدر' : 'ساختهٔ شما'))),
+          h('button', { class: 'item-main', onclick: () => openEditor(library, script.id) }, h('span', { class: 'grow' }, h('bdi', { class: 'strong' }, script.name), problem ? h('small', { class: 'bad' }, h('bdi', {}, problemText(problem))) : h('small', {}, script.builtIn ? 'همراه اپ' : 'ساختهٔ شما'))),
           h('button', { class: `switch${on ? ' on' : ''}`, role: 'switch', 'aria-checked': String(on), 'aria-label': `نمایش ${script.name}`, onclick: () => library.toggle(script.id) }),
         );
       }),

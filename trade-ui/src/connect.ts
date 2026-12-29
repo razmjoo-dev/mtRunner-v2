@@ -23,10 +23,12 @@ export class ConnectScreen {
   private readonly password = h('input', { type: 'password', dir: 'ltr', autocomplete: 'off', placeholder: '••••••' });
   private readonly server = h('input', { type: 'text', dir: 'ltr', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'Broker-Server' });
   private readonly wrong = h('p', { class: 'note bad' });
+  private readonly extra: HTMLElement;
   private since = 0;
   private filled = false;
 
-  constructor(private readonly market: Market) {
+  /** Opens the chart with the data kept on the phone: no MetaTrader, no native bridge. */
+  constructor(private readonly market: Market, private readonly onOffline: () => void) {
     const field = (label: string, input: HTMLElement) => h('label', { class: 'field' }, h('span', {}, label), input);
     this.form = h(
       'form',
@@ -39,7 +41,13 @@ export class ConnectScreen {
       this.wrong,
       h('button', { class: 'wide main', type: 'submit' }, 'اتصال'),
     );
-    put(this.el, h('h1', {}, 'معامله با متاتریدر ۵'), h('p', { class: 'note' }, 'متاتریدر در پس‌زمینه اجرا می‌شود و دیده نمی‌شود.'), this.form, this.progress, h('button', { class: 'wide', onclick: () => native.openPrograms() }, 'برنامه‌ها و نصب متاتریدر'));
+    this.extra = h(
+      'div',
+      {},
+      h('button', { class: 'wide main', type: 'button', onclick: () => this.onOffline() }, 'ورود آفلاین (بدون متاتریدر)'),
+      h('p', { class: 'note' }, 'با داده‌های ذخیره‌شده روی دستگاه کار می‌کند؛ متاتریدر و پل آن لازم نیست.'),
+    );
+    put(this.el, h('h1', {}, 'معامله با متاتریدر ۵'), h('p', { class: 'note' }, 'متاتریدر در پس‌زمینه اجرا می‌شود و دیده نمی‌شود.'), this.form, this.extra, this.progress, h('button', { class: 'wide', onclick: () => native.openPrograms() }, 'برنامه‌ها و نصب متاتریدر'));
     market.subscribe(() => this.draw());
     setInterval(() => this.draw(), 1000);
     this.draw();
@@ -72,6 +80,7 @@ export class ConnectScreen {
     }
     const idle = state.phase === 'stopped';
     this.form.hidden = !idle;
+    this.extra.hidden = !idle;
     this.progress.hidden = idle;
     if (idle) {
       this.since = 0;

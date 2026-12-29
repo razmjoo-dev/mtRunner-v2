@@ -3,6 +3,13 @@ import type { Market, PendingOrder, Position } from './market';
 
 const orNone = (price: number): number | undefined => (price > 0 ? price : undefined);
 
+/**
+ * On while the positions are said again only because their marks (and so their profit) moved. The chart reads a change of
+ * the positions as a change to drop what is asked of them, such as a close waiting for a confirmation: a mark that moves
+ * with every tick must not drop it.
+ */
+export const marksOnly = { on: false };
+
 /** What a move of one in price is worth for a lot, in the account's money, as MetaTrader itself counts this position. */
 function worth(position: Position, market: Market): number | undefined {
   const move = (position.price - position.open) * (position.side === 'buy' ? 1 : -1) * position.volume;
@@ -35,6 +42,8 @@ export class Mt5Execution implements ExecutionAdapter {
   private readonly listeners = new Map<ExecutionEventType, Set<ExecutionListener<never>>>();
   private readonly stop: () => void;
   private told = '';
+  /** The positions without their marks: a change of these, not of a mark, is what the chart must hear as a change. */
+  private toldShape = '';
 
   /** `failed` shows why MetaTrader refused a change made on the chart. */
   constructor(private readonly market: Market, private readonly failed: (error: unknown) => void) {
@@ -43,6 +52,7 @@ export class Mt5Execution implements ExecutionAdapter {
 
   connect(): void {
     this.told = '';
+    this.toldShape = '';
     this.publish();
   }
 
@@ -92,8 +102,16 @@ export class Mt5Execution implements ExecutionAdapter {
     const now = JSON.stringify([orders, positions]);
     if (now === this.told && !again) return;
     this.told = now;
+    const shape = JSON.stringify([orders, positions.map((p) => [p.id, p.symbol, p.side, p.entryPrice, p.quantity, p.stopLoss, p.takeProfit])]);
+    const structural = again || shape !== this.toldShape;
+    this.toldShape = shape;
     this.emit('orders', orders);
-    this.emit('positions', positions);
+    marksOnly.on = !structural;
+    try {
+      this.emit('positions', positions);
+    } finally {
+      marksOnly.on = false;
+    }
     const account = this.getAccount();
     if (account) this.emit('account', account);
   }

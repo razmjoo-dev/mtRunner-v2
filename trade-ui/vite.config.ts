@@ -25,10 +25,28 @@ const tagsOnTheLeft = {
   },
 };
 
+/**
+ * The legend writes each indicator's name with up to three of its input values after it ("Box Break
+ * 1000 0.01 100"). This build leaves them off: the name alone, and the values in the settings dialog,
+ * where they can be changed.
+ */
+const NAME_ONLY = ['return [e(t.id, t.params, a, o, s, _(n)), ...c].join(" ");', 'return o ?? t.descriptor.name;'];
+const namesWithoutInputs = {
+  name: 'names-without-inputs',
+  transform(code, id) {
+    if (!/@tradecanvas[\\/]chart[\\/]dist[\\/]indicatorInputWords-[\w-]+\.js$/.test(id.split('?')[0])) return null;
+    const [from, to] = NAME_ONLY;
+    // Another version of the package: look at its indicatorLabel again.
+    if (code.split(from).length !== 2) throw new Error(`indicatorInputWords.js of @tradecanvas/chart changed: "${from}" is not there once.`);
+    this.info?.('indicator names are written without their input values');
+    return { code: code.replace(from, to), map: null };
+  },
+};
+
 // The page is served to the app's WebView from its own assets, so every address stays relative.
 export default defineConfig({
   base: './',
-  plugins: [tagsOnTheLeft],
+  plugins: [tagsOnTheLeft, namesWithoutInputs],
   build: { target: 'chrome92', outDir: 'dist', assetsInlineLimit: 0, chunkSizeWarningLimit: 2000, modulePreload: false },
   worker: { format: 'iife' },
 });

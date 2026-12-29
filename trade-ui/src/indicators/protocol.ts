@@ -43,13 +43,20 @@ export interface TimePoint {
   value: number;
 }
 type Timed<T> = T extends unknown ? { [K in keyof T]: K extends 'from' | 'to' | 'at' ? TimePoint : K extends 'points' ? TimePoint[] : T[K] } : never;
-/** The chart's own shapes, placed by time, so bars loaded later do not move them. */
-export type TimedDrawing = Timed<Extract<IndicatorDrawing, { kind: 'box' | 'line' | 'label' | 'polyline' }>> & {
+/** The chart's own shapes, placed by time, so bars loaded later do not move them; and a table, which sits in a corner of the pane. */
+export type TimedDrawing = (
+  | Timed<Extract<IndicatorDrawing, { kind: 'box' | 'line' | 'label' | 'polyline' }>>
+  | Extract<IndicatorDrawing, { kind: 'table' }>
+) & {
   /** Drawn behind the candles, by an indicator that has a `background` plot. */
   behind?: boolean;
 };
 
-export type ToWorker = { type: 'load'; code: string } | RunRequest;
+/**
+ * The other indicators of the library, by id, as code: `ta.custom(id)` runs one of them inside this worker.
+ * `load` says which id this indicator has in the library, so a loop back to itself is found.
+ */
+export type ToWorker = { type: 'load'; id: string; code: string } | { type: 'library'; sources: Record<string, string> } | RunRequest;
 
 export type FromWorker =
   | { type: 'loaded'; descriptor: IndicatorDescriptor; timeframes: string[]; buttons: IndicatorButtons | null }

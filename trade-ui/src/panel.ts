@@ -1,6 +1,7 @@
 import { closing, h, ltr, money, put, toast, tone } from './dom';
 import { icon } from './icons';
 import type { Market } from './market';
+import type { Venue } from './venue';
 import { historyList, orderForm, tradesList, type Part } from './trading';
 import { explain } from './words';
 
@@ -18,7 +19,8 @@ const volumes = (): Record<string, string> => {
 
 /** The trading panel: a drawer under the chart (beside it on a phone held sideways), opened from the button on the chart. */
 export class TradePanel {
-  readonly button = h('button', { class: 'trade-open', 'aria-expanded': 'false', onclick: () => this.toggle() });
+  /** دکمهٔ گرد پنل، در ردیف دکمه‌های پایین‌چپ نمودار. */
+  readonly button = h('button', { class: 'chart-button trade-open', title: 'پنل معامله', 'aria-label': 'پنل معامله', 'aria-expanded': 'false', onclick: () => this.toggle() });
   readonly el = h('section', { class: 'panel', hidden: true, 'aria-label': 'پنل معامله' });
   private readonly tabs = h('div', { class: 'segments' });
   private readonly body = h('div', { class: 'panel-body' });
@@ -30,7 +32,8 @@ export class TradePanel {
   private asked = 0;
   private stopBack: (() => void) | null = null;
 
-  constructor(private readonly market: Market, private readonly show: (symbol: string) => void, private readonly onAccount: () => void) {
+  /** The venue orders go to now: MetaTrader, or the replay's demo account. */
+  constructor(private readonly market: Market, private readonly venue: () => Venue, private readonly show: (symbol: string) => void, private readonly onAccount: () => void) {
     this.el.append(h('header', {}, this.tabs, h('button', { class: 'icon', 'aria-label': 'بستن پنل معامله', onclick: () => this.toggle(false) }, '✕')), this.money, this.body);
     this.refresh();
   }
@@ -59,14 +62,16 @@ export class TradePanel {
   }
 
   refresh(): void {
-    const live = this.market.live;
-    const count = (live?.positions.length ?? 0) + (live?.orders.length ?? 0);
-    const now = JSON.stringify([this.open, count, this.tab, live?.account]);
+    const venue = this.venue();
+    const live = venue.account();
+    const count = venue.positions().length + venue.orders().length;
+    const now = JSON.stringify([this.open, count, this.tab, live, venue.kind]);
     if (now === this.built) return;
     this.built = now;
-    put(this.button, icon(this.open ? 'down' : 'trade'), 'معامله', count > 0 && h('b', { class: 'count' }, count));
+    put(this.button, icon(this.open ? 'down' : 'trade'), count > 0 && h('b', { class: 'count' }, count));
+    this.button.setAttribute('aria-label', this.open ? 'بستن پنل معامله' : 'پنل معامله');
     put(this.tabs, ...(Object.keys(TABS) as Tab[]).map((tab) => h('button', { class: tab === this.tab ? 'on' : '', onclick: () => this.pick(tab) }, TABS[tab], tab === 'trades' && h('b', { class: 'count' }, count > 0 && count))));
-    put(this.money, live && h('span', {}, 'ارزش حساب '), live && ltr(`${money(live.account.equity, live.account.digits)} ${live.account.currency}`), live && live.positions.length > 0 && ltr(money(live.account.profit, live.account.digits), `strong ${tone(live.account.profit)}`));
+    put(this.money, live && h('span', {}, venue.kind === 'demo' ? 'حساب دمو · ' : 'ارزش حساب '), live && ltr(`${money(live.equity, live.digits)} ${live.currency}`), live && venue.positions().length > 0 && ltr(money(live.profit, live.digits), `strong ${tone(live.profit)}`));
   }
 
   private pick(tab: Tab): void {
@@ -89,8 +94,9 @@ export class TradePanel {
     try {
       const spec = tab === 'order' ? await this.market.spec(symbol) : null;
       if (mine !== this.asked) return;
-      if (spec) this.part = orderForm(this.market, symbol, spec, volumes()[symbol] ?? '', (text) => localStorage.setItem(VOLUME, JSON.stringify({ ...volumes(), [symbol]: text })));
-      else this.part = tab === 'trades' ? tradesList(this.market, this.show) : historyList(this.market);
+      const venue = this.venue();
+      if (spec) this.part = orderForm(venue, symbol, spec, volumes()[symbol] ?? '', (text) => localStorage.setItem(VOLUME, JSON.stringify({ ...volumes(), [symbol]: text })));
+      else this.part = tab === 'trades' ? tradesList(this.market, venue, this.show) : historyList(venue);
       put(this.body, tab === 'order' && h('p', { class: 'panel-symbol' }, ltr(symbol, 'strong')), this.part.el);
       this.body.scrollTop = 0;
     } catch (error) {

@@ -21,6 +21,11 @@ type UserDefinition = Omit<IndicatorDefinition, 'levels' | 'calculate' | 'plots'
   levels?: number[] | ((context: { inputs: Record<string, unknown> }) => number[]);
   /** Buttons on the chart for its on/off inputs. */
   buttons?: IndicatorButtons;
+  /**
+   * The range an oscillator swings in, `[min, max]` (RSI: `[0, 100]`). The chart fixes its scale to it,
+   * and `ta.custom` hands it on to the indicators that read this one.
+   */
+  range?: [number, number];
   /** Its lines by their keys, and `drawings`: shapes placed by time or by bar. */
   calculate(context: UserContext): Record<string, unknown>;
 };
@@ -35,6 +40,15 @@ let around: Pick<RunRequest, 'mtf' | 'chart'> = { mtf: {}, chart: { timeframe: '
 let seen: Record<string, unknown> = {};
 let drawn: unknown[] = [];
 let logs = 0;
+/** This indicator's id in the library, and the library's code by id (sent by the page). */
+let selfId = '';
+let library: Record<string, string> = {};
+/** Compiled library indicators, by id, for the code they were compiled from. */
+const others = new Map<string, { code: string; user: UserDefinition }>();
+/** The bars and `ta` of the run in progress, and the chain of indicators down to this one. */
+let running: { bars: unknown; ta: unknown } | null = null;
+let chain: string[] = [];
+const MOST_NESTED = 4;
 
 for (const name of ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'WebTransport', 'BroadcastChannel', 'importScripts', 'indexedDB', 'caches', 'Worker', 'SharedWorker']) {
   // On every object it is reached through; the page's content policy blocks the network all the same.
@@ -97,8 +111,7 @@ function paint({ plots, fills }: UserDefinition) {
 }
 
 type Place = { time?: number; bar?: number; value: number };
-const SHAPES = ['box', 'line', 'label', 'polyline'];
-const MOST_DRAWINGS = 6000;
+const SHAPES = ['box', 'line', 'label', 'polyline', 'table'];
 
 /** The shapes an indicator returned, all placed by time; one with no place is left out. */
 function placed(times: Float64Array): TimedDrawing[] {
@@ -107,42 +120,140 @@ function placed(times: Float64Array): TimedDrawing[] {
     return at && Number.isFinite(time) && Number.isFinite(at.value) ? { time: time!, value: at.value } : null;
   };
   const out: TimedDrawing[] = [];
-  for (const item of drawn.slice(-MOST_DRAWINGS)) {
+  // Every drawing the indicator returns is drawn: no cap, however far back the chart goes.
+  for (const item of drawn) {
     const shape = item as { kind: string; from?: Place; to?: Place; at?: Place; points?: Place[] };
     if (!shape || !SHAPES.includes(shape.kind)) throw new Error(`A drawing's kind is one of ${SHAPES.join(', ')}.`);
+    // A table sits in a corner of the pane: it has no place on the bars to put on the chart's.
+    if (shape.kind === 'table') {
+      out.push(shape as unknown as TimedDrawing);
+      continue;
+    }
     const ends = shape.kind === 'label' ? { at: place(shape.at) } : shape.kind === 'polyline' ? { points: (shape.points ?? []).map(place).filter((p) => p !== null) } : { from: place(shape.from), to: place(shape.to) };
     if (Object.values(ends).every((end) => end !== null)) out.push({ ...shape, ...ends } as TimedDrawing);
   }
   return JSON.parse(JSON.stringify(out)) as TimedDrawing[];
 }
 
-function load(code: string): void {
-  definition = null;
+/** Runs the code and returns what it defined through `defineIndicator`. Throws when it does not define one. */
+function evaluate(code: string): UserDefinition {
+  const found: { definition: UserDefinition | null } = { definition: null };
   const defineIndicator = (given: UserDefinition) => {
-    if (definition) throw new Error('One indicator a file: defineIndicator() was called twice.');
+    if (found.definition) throw new Error('One indicator a file: defineIndicator() was called twice.');
     if (!given || typeof given.calculate !== 'function') throw new Error('defineIndicator() needs a calculate() function.');
     if (!given.id || !given.name) throw new Error('defineIndicator() needs an id and a name.');
-    definition = given;
+    found.definition = given;
   };
   new Function('defineIndicator', `"use strict";${code}\n//# sourceURL=indicator.js`)(defineIndicator);
-  const user = definition as UserDefinition | null;
-  if (!user) throw new Error('The code never called defineIndicator().');
+  if (!found.definition) throw new Error('The code never called defineIndicator().');
+  return found.definition;
+}
+
+/** The declared range, checked: two numbers, the lower first. Nothing declared is `null`. */
+function rangeOf(range: unknown): { min: number; max: number } | null {
+  if (range === undefined) return null;
+  if (!Array.isArray(range) || range.length !== 2 || !Number.isFinite(range[0]) || !Number.isFinite(range[1]) || !(range[0] < range[1])) {
+    throw new Error('range: [min, max], two numbers with the lower one first.');
+  }
+  return { min: range[0], max: range[1] };
+}
+
+/** Defaults of the inputs that have one, by name. */
+function defaultsOf(user: UserDefinition): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(user.inputs ?? {}).map(([name, input]) => [name, input.default]));
+}
+
+/** The library's code of `key`, compiled once per code. */
+function compiled(key: string): { code: string; user: UserDefinition } {
+  const code = library[key] as string;
+  let entry = others.get(key);
+  if (!entry || entry.code !== code) {
+    entry = { code, user: evaluate(code) };
+    others.set(key, entry);
+  }
+  return entry;
+}
+
+/**
+ * The library key of the indicator `id` names: its key in the library, or the `id` its code defines
+ * (`defineIndicator({ id })`, the name the docs use). A key of the form `js:…` is what the editor gives.
+ */
+function resolve(id: string): string | null {
+  if (library[id] !== undefined) return id;
+  for (const key of Object.keys(library)) {
+    try {
+      if (compiled(key).user.id === id) return key;
+    } catch {
+      // A library indicator whose code is broken is not the one asked for.
+    }
+  }
+  return null;
+}
+
+/**
+ * `ta.custom(id, inputs)`: another indicator of the library, run on the same bars with its own defaults
+ * (the given inputs change them). It gives its lines, and its declared range, so a reader knows what the
+ * values mean: an oscillator at 70 of [0, 100] is high. Its shapes are not drawn here.
+ */
+function custom(id: unknown, given: unknown): { lines: Record<string, unknown>; range: [number, number] | null } {
+  if (typeof id !== 'string') throw new Error('ta.custom(id, inputs): the id is the text of an indicator.');
+  if (!running) throw new Error('ta.custom() works inside calculate() only.');
+  if (chain.length > MOST_NESTED) throw new Error(`ta.custom: more than ${MOST_NESTED} indicators inside each other.`);
+  const key = resolve(id);
+  if (key === null) throw new Error(`ta.custom: there is no indicator "${id}" in the library.`);
+  if (chain.includes(key)) throw new Error(`ta.custom: "${id}" leads back to itself (${[...chain, key].join(' → ')}).`);
+  const entry = compiled(key);
+  const { user } = entry;
+  // Its timeframes are loaded only when this indicator lists them too: nothing is fetched in the middle of a run.
+  for (const tf of user.timeframes ?? []) {
+    if (!(tf in around.mtf)) throw new Error(`ta.custom: "${id}" reads ${tf}; list ${tf} in this indicator's timeframes too.`);
+  }
+  const overrides = given && typeof given === 'object' ? (given as Record<string, unknown>) : {};
+  const inputs = { ...defaultsOf(user), ...overrides };
+  const saved = chain;
+  chain = [...chain, key];
+  try {
+    const result = user.calculate({ bars: running.bars, inputs, ta: running.ta, mtf: around.mtf, chart: around.chart }) as Record<string, unknown>;
+    const lines: Record<string, unknown> = { ...result };
+    delete lines.drawings;
+    const range = rangeOf(user.range);
+    return { lines, range: range ? [range.min, range.max] : null };
+  } finally {
+    chain = saved;
+  }
+}
+
+function load(id: string, code: string): void {
+  definition = null;
+  selfId = id;
+  const user = evaluate(code);
+  definition = user;
   const timeframes = user.timeframes ?? [];
   around = { ...around, mtf: Object.fromEntries(timeframes.map((tf) => [tf, EMPTY])) };
-  const defaults = Object.fromEntries(Object.entries(user.inputs ?? {}).map(([name, input]) => [name, input.default]));
-  const { levels, buttons, ...rest } = user;
+  const defaults = defaultsOf(user);
+  const { levels, buttons, range, ...rest } = user;
   for (const { input } of buttons?.items ?? []) if (typeof user.inputs?.[input]?.default !== 'boolean') throw new Error(`buttons: "${input}" is not an on/off input.`);
+  const scale = rangeOf(range);
   const { looks, colors } = paint(user);
   plugin = define({
     ...rest,
     shortName: user.shortName ?? user.name,
     ...looks,
+    ...(scale ? { scale } : {}),
     levels: typeof levels === 'function' ? levels({ inputs: defaults }) : levels,
     calculate: ({ bars, inputs, ta }) => {
       seen = inputs;
-      const { drawings, ...lines } = user.calculate({ bars, inputs, ta, ...around });
-      drawn = Array.isArray(drawings) ? drawings : [];
-      return lines as never;
+      const extended = Object.assign(Object.create(ta as object), { custom });
+      chain = [selfId];
+      running = { bars, ta: extended };
+      try {
+        const { drawings, ...lines } = user.calculate({ bars, inputs, ta: extended, ...around });
+        drawn = Array.isArray(drawings) ? drawings : [];
+        return lines as never;
+      } finally {
+        running = null;
+        chain = [];
+      }
     },
   } as IndicatorDefinition);
   // What cannot be sent (a function) has no meaning on the other side.
@@ -175,7 +286,8 @@ function run(request: RunRequest): void {
 
 self.onmessage = ({ data }: MessageEvent<ToWorker>) => {
   try {
-    if (data.type === 'load') load(data.code);
+    if (data.type === 'load') load(data.id, data.code);
+    else if (data.type === 'library') library = data.sources;
     else run(data);
   } catch (error) {
     post(failure(error, data.type === 'run' ? data.id : null));

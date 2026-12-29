@@ -93,7 +93,7 @@ export class SandboxIndicator extends IndicatorBase {
 
   /** Runs the code once to learn what it defines; rejects with an `IndicatorProblem` when it does not load. */
   static async load(id: string, code: string, events: IndicatorEvents, around: Around): Promise<SandboxIndicator> {
-    const { worker, descriptor, timeframes, buttons } = await start(code, events);
+    const { worker, descriptor, timeframes, buttons } = await start(id, code, events);
     const known = timeframes.filter((tf): tf is TimeFrame => {
       try {
         return timeframeToMs(tf as TimeFrame) > 0;
@@ -111,6 +111,11 @@ export class SandboxIndicator extends IndicatorBase {
     descriptor.readsInterval = true;
     descriptor.readsSymbol = true;
     return new SandboxIndicator(descriptor, known, buttons, code, worker, events, around);
+  }
+
+  /** The library's code, for `ta.custom`: sent whenever an indicator is added, changed or removed. */
+  share(sources: Record<string, string>): void {
+    this.worker.postMessage({ type: 'library', sources } satisfies ToWorker);
   }
 
   dispose(): void {
@@ -216,7 +221,7 @@ export class SandboxIndicator extends IndicatorBase {
     this.running = null;
     this.events.onProblem?.({ message: `Stopped: one run took longer than ${RUN_LIMIT_MS / 1000} seconds.`, line: null });
     // It starts again with the next change of its inputs or timeframe, not on every tick.
-    void start(this.code, this.events).then(({ worker }) => {
+    void start(this.descriptor.id, this.code, this.events).then(({ worker }) => {
       if (this.stopped) return worker.terminate();
       this.worker = worker;
       this.listen();
@@ -254,7 +259,10 @@ function onBars(drawings: readonly TimedDrawing[], data: DataSeries): IndicatorD
   const point = ({ time, value }: TimePoint) => ({ bar: barAt(time), value });
   const out: IndicatorDrawing[] = [];
   for (const drawing of drawings) {
-    if (drawing.kind === 'label') {
+    // A table sits in a corner of the pane, not on a bar.
+    if (drawing.kind === 'table') {
+      out.push(drawing);
+    } else if (drawing.kind === 'label') {
       if (drawing.at.time >= first) out.push({ ...drawing, at: point(drawing.at) } as IndicatorDrawing);
     } else if (drawing.kind === 'polyline') {
       out.push({ ...drawing, points: drawing.points.filter((p) => p.time >= first).map(point) } as IndicatorDrawing);
@@ -283,7 +291,7 @@ function outputOf(times: Float64Array, lines: Record<string, Float64Array>): Ind
   return { values, series };
 }
 
-function start(code: string, events: IndicatorEvents): Promise<{ worker: Worker; descriptor: IndicatorDescriptor; timeframes: string[]; buttons: IndicatorButtons | null }> {
+function start(id: string, code: string, events: IndicatorEvents): Promise<{ worker: Worker; descriptor: IndicatorDescriptor; timeframes: string[]; buttons: IndicatorButtons | null }> {
   return new Promise((resolve, reject: (problem: IndicatorProblem) => void) => {
     const worker = new SandboxWorker();
     const fail = (problem: IndicatorProblem) => {
@@ -302,6 +310,6 @@ function start(code: string, events: IndicatorEvents): Promise<{ worker: Worker;
         resolve({ worker, descriptor: data.descriptor, timeframes: data.timeframes, buttons: data.buttons });
       }
     };
-    worker.postMessage({ type: 'load', code } satisfies ToWorker);
+    worker.postMessage({ type: 'load', id, code } satisfies ToWorker);
   });
 }

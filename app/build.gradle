@@ -195,12 +195,25 @@ android {
     }
 
     signingConfigs {
+        // The release key. A key of your own (a path in LUDASHI_KEYSTORE_PATH) always wins; without
+        // one, the public release key in signing/public-release.p12 signs the APK, so a release build
+        // is signed and installable here, on CI, and on any machine that clones this repository.
         upstream {
-            storeFile file(System.getenv("LUDASHI_KEYSTORE_PATH") ?: "missing-upstream-signing.p12")
-            storeType "PKCS12"
-            storePassword System.getenv("LUDASHI_STORE_PASSWORD") ?: ""
-            keyAlias "upstream"
-            keyPassword System.getenv("LUDASHI_STORE_PASSWORD") ?: ""
+            def customKeystore = System.getenv("LUDASHI_KEYSTORE_PATH")
+            if (customKeystore) {
+                storeFile file(customKeystore)
+                storeType "PKCS12"
+                storePassword System.getenv("LUDASHI_STORE_PASSWORD") ?: ""
+                keyAlias System.getenv("LUDASHI_KEY_ALIAS") ?: "upstream"
+                keyPassword System.getenv("LUDASHI_STORE_PASSWORD") ?: ""
+            } else {
+                // Public on purpose: these are the documented password and alias of the key below.
+                storeFile rootProject.file("signing/public-release.p12")
+                storeType "PKCS12"
+                storePassword "mtrunner-public"
+                keyAlias "release"
+                keyPassword "mtrunner-public"
+            }
         }
     }
 

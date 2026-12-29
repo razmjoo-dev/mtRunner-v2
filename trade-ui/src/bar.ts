@@ -15,6 +15,8 @@ const LAYOUTS: [GridLayout, string, string][] = [
   ['2x2', 'چهار تا، دو در دو', '"a b" "c d"'],
   ['4x1', 'چهار تا، زیر هم', '"a" "b" "c" "d"'],
 ];
+/** The timeframes always in the bar; the others come in with one button, so the bar stays short. */
+const MAIN_FRAMES: readonly TimeFrame[] = ['1m', '3m', '5m', '30m'];
 const SYNCS = [
   ['symbol', 'نماد یکسان', 'با عوض‌کردن نماد، همهٔ نمودارها عوض می‌شوند.'],
   ['interval', 'تایم‌فریم یکسان', ''],
@@ -29,12 +31,19 @@ const TYPES: [ChartType, string][] = [
 export interface BarActions {
   grid(): ChartWidgetGrid | null;
   setLayout(layout: GridLayout): void;
-  crosshair(): boolean;
-  setCrosshair(on: boolean): void;
   indicators(): void;
+  /** The trading days the charts load back to: the value kept, and the new one typed in. */
+  days(): number;
+  loadDays(days: number): void;
+  /** The picture of the charts: what goes in it, then saved. */
+  picture(): void;
   account(): void;
+  /** The data kept on the phone: save, update and delete. */
+  data(): void;
   /** Something the saved view holds changed. */
   changed(): void;
+  /** The demo account of the replay: its settings, its state, and its reset. */
+  demo(): void;
 }
 
 /** The bar over the chart: one row that scrolls sideways, in a drawer with its handle under it. */
@@ -43,10 +52,15 @@ export class TopBar {
   private readonly symbol = ltr('—', 'strong');
   private readonly symbolButton = h('button', { class: 'bar-symbol', onclick: () => this.press('toolbar.symbol') }, this.symbol);
   private readonly frames = new Map<TimeFrame, HTMLButtonElement>();
-  private readonly crosshair: HTMLButtonElement;
+  /** The timeframes that are not in the bar until its button for them is pressed. */
+  private readonly more: HTMLButtonElement;
+  private readonly extra: HTMLButtonElement[] = [];
+  private expanded = false;
   private readonly undo: HTMLButtonElement;
   private readonly redo: HTMLButtonElement;
   private readonly layout: HTMLButtonElement;
+  /** How many trading days back the chart loads: the history is paged in until they are all there. */
+  private readonly days: HTMLInputElement = h('input', { class: 'days', type: 'number', min: '1', max: '400', inputmode: 'numeric', 'aria-label': 'روز معاملاتی', title: 'روز معاملاتی که لود می‌شود', onchange: () => this.actions.loadDays(Math.max(1, Math.min(400, Math.floor(Number(this.days.value) || 1)))) }) as HTMLInputElement;
   readonly status = h('button', { class: 'account', onclick: () => this.actions.account() });
   private readonly row: HTMLElement;
   private readonly handle: HTMLButtonElement;
@@ -56,11 +70,15 @@ export class TopBar {
   constructor(private readonly actions: BarActions, private open: boolean, private readonly onOpen: (open: boolean) => void) {
     const tool = (name: IconName, label: string, run: () => void) => h('button', { class: 'tool', onclick: run }, icon(name), h('span', {}, label));
     const part = (name: IconName, label: string, on: string) => tool(name, label, () => this.press(on));
-    for (const timeframe of CHART_TIMEFRAMES) this.frames.set(timeframe, h('button', { class: 'frame', dir: 'ltr', onclick: () => void this.widget?.setTimeframe(timeframe) }, timeframe));
-    this.crosshair = tool('crosshair', 'نشانگر', () => {
-      this.actions.setCrosshair(!this.actions.crosshair());
-      this.refresh();
-    });
+    for (const timeframe of CHART_TIMEFRAMES) {
+      const button = h('button', { class: 'frame', dir: 'ltr', onclick: () => void this.widget?.setTimeframe(timeframe) }, timeframe);
+      this.frames.set(timeframe, button);
+      if (!MAIN_FRAMES.includes(timeframe)) {
+        button.hidden = true;
+        this.extra.push(button);
+      }
+    }
+    this.more = h('button', { class: 'frame more', dir: 'ltr', title: 'تایم‌فریم‌های بیشتر', 'aria-label': 'تایم‌فریم‌های بیشتر', 'aria-expanded': 'false', onclick: () => this.expand(!this.expanded) }, '…');
     this.undo = part('undo', 'واگرد', 'toolbar.undo');
     this.redo = part('redo', 'ازنو', 'toolbar.redo');
     this.layout = tool('layout', 'چند نمودار', () => this.layoutSheet());
@@ -69,14 +87,15 @@ export class TopBar {
       'div',
       { class: 'bar-row' },
       this.symbolButton,
-      this.crosshair,
       gap(),
-      ...this.frames.values(),
+      ...MAIN_FRAMES.map((timeframe) => this.frames.get(timeframe)!),
+      this.more,
+      ...this.extra,
       gap(),
       this.layout,
+      h('label', { class: 'days-label' }, h('span', {}, 'روز'), this.days),
       tool('code', 'اندیکاتورهای من', () => this.actions.indicators()),
       part('indicators', 'همهٔ اندیکاتورها', 'toolbar.indicators'),
-      tool('draw', 'ابزار رسم', () => this.cell()?.querySelector<HTMLElement>('.tcw-sidebar-fab')?.click()),
       tool('candles', 'نوع نمودار', () => this.typeSheet()),
       part('compare', 'مقایسه', 'toolbar.compare'),
       this.undo,
@@ -84,8 +103,9 @@ export class TopBar {
       part('bell', 'هشدارها', 'toolbar.alerts'),
       part('layers', 'اشیا', 'toolbar.objectTree'),
       part('replay', 'بازپخش', 'toolbar.replay'),
-      tool('camera', 'عکس', () => this.widget?.getChart() && this.actions.grid()?.screenshot('charts')),
-      part('settings', 'تنظیمات', 'toolbar.settings'),
+      tool('camera', 'عکس', () => this.actions.picture()),
+      tool('wallet', 'حساب دمو', () => this.actions.demo()),
+      tool('settings', 'تنظیمات', () => this.settingsSheet()),
       gap(),
       this.status,
     );
@@ -118,11 +138,23 @@ export class TopBar {
     this.refresh();
   }
 
+  /** The timeframes not in the bar: shown with their button, or hidden again. */
+  private expand(on: boolean): void {
+    this.expanded = on;
+    for (const button of this.extra) button.hidden = !on;
+    this.more.setAttribute('aria-expanded', String(on));
+    this.more.textContent = on ? '‹' : '…';
+  }
+
   refresh(): void {
     const { widget } = this;
     if (!widget) return;
     const symbol = widget.getSymbol();
     const timeframe = widget.getTimeframe();
+    // A timeframe that is not in the bar shows on its button, so the one on the chart is always seen.
+    const hidden = !MAIN_FRAMES.includes(timeframe);
+    this.more.classList.toggle('on', hidden);
+    if (!this.expanded) this.more.textContent = hidden ? timeframe : '…';
     if (this.symbol.textContent !== symbol) this.symbol.textContent = symbol;
     if (timeframe !== this.frame) {
       this.frame = timeframe;
@@ -132,10 +164,8 @@ export class TopBar {
       const at = on?.getBoundingClientRect();
       if (on && at && this.open && (at.left < left || at.right > right)) this.row.scrollTo({ left: on.offsetLeft - this.row.clientWidth / 2 + on.offsetWidth / 2 });
     }
-    const crosshair = this.actions.crosshair();
-    this.crosshair.classList.toggle('on', crosshair);
-    this.crosshair.setAttribute('aria-pressed', String(crosshair));
     this.layout.classList.toggle('on', this.actions.grid()!.getLayout() !== '1x1');
+    if (document.activeElement !== this.days) this.days.value = String(this.actions.days());
     for (const [button, part] of [[this.undo, 'undo'], [this.redo, 'redo']] as const) button.disabled = this.cell()?.querySelector<HTMLButtonElement>(`.tcw-toolbar [data-role="${part}"]`)?.disabled ?? true;
   }
 
@@ -156,6 +186,15 @@ export class TopBar {
       );
     };
     draw();
+  }
+
+  /** The chart settings: the library's panel, and the data kept on the phone (save, update, delete). */
+  private settingsSheet(): void {
+    const sheet = openSheet('تنظیمات');
+    put(sheet.body, h('div', { class: 'types' },
+      h('button', { onclick: () => (sheet.close(), this.press('toolbar.settings')) }, 'تنظیمات نمودار'),
+      h('button', { onclick: () => (sheet.close(), this.actions.data()) }, 'داده‌های ذخیره‌شده'),
+    ));
   }
 
   private typeSheet(): void {

@@ -1,6 +1,4 @@
 import type { Chart, TimeFrame } from '@tradecanvas/chart';
-import hboxMTF from './indicators/hboxMTF.js?raw';
-import msMTF from './indicators/msMTF.js?raw';
 import type { IndicatorButtons } from './indicators/protocol';
 import { SandboxIndicator, type IndicatorEvents, type IndicatorProblem } from './indicators/plugin';
 
@@ -15,11 +13,10 @@ export interface Script {
 }
 
 const KEY = 'mt5:indicators';
-const BUILT_IN: Script[] = [
-  { id: 'js:msMTF', name: 'MS MTF Osc Panel', code: msMTF, builtIn: true },
-  { id: 'js:hboxMTF', name: 'Hoshdar Box MTF', code: hboxMTF, builtIn: true },
-];
-export const DEFAULT_INDICATOR = BUILT_IN[0].id;
+/** The indicators the app comes with: none for now. Indicators are typed in, or pasted in as code. */
+const BUILT_IN: Script[] = [];
+/** Removed indicators: a copy kept on the phone from an earlier version is dropped, not shown. */
+const REMOVED = ['js:boxBreak'];
 
 export const TEMPLATE = `// اندیکاتور تازه: تفاوت دو میانگین متحرک
 // bars.open / high / low / close / volume / time  آرایه‌اند؛ آخرین کندل در انتهاست.
@@ -48,6 +45,8 @@ export class Library {
   readonly scripts: Script[];
   readonly problems = new Map<string, IndicatorProblem>();
   private readonly plugins = new Map<string, SandboxIndicator>();
+  /** The code each indicator was last compiled from, so `ta.custom` runs the same code the chart shows. */
+  private readonly compiled = new Map<string, string>();
   private readonly watchers = new Map<string, IndicatorEvents>();
   /** Every chart on the screen. An indicator is switched on the active one, and its code changes on all. */
   readonly charts = new Set<Chart>();
@@ -61,7 +60,7 @@ export class Library {
     let kept: Script[] = [];
     try {
       const read = JSON.parse(localStorage.getItem(KEY) ?? '[]') as unknown;
-      if (Array.isArray(read)) kept = read.filter((s): s is Script => typeof s?.id === 'string' && typeof s?.code === 'string' && typeof s?.name === 'string');
+      if (Array.isArray(read)) kept = read.filter((s): s is Script => typeof s?.id === 'string' && typeof s?.code === 'string' && typeof s?.name === 'string' && !REMOVED.includes(s.id));
     } catch {
       // Unreadable: start with what the app came with.
     }
@@ -115,10 +114,12 @@ export class Library {
     await Promise.all(this.scripts.map(async ({ id, code }) => {
       try {
         this.plugins.set(id, await this.compile(id, code));
+        this.compiled.set(id, code);
       } catch (problem) {
         this.problems.set(id, problem as IndicatorProblem);
       }
     }));
+    this.share();
     return [...this.plugins.values()];
   }
 
@@ -144,6 +145,8 @@ export class Library {
     this.save();
     const before = this.plugins.get(id);
     this.plugins.set(id, plugin);
+    this.compiled.set(id, code);
+    this.share();
     for (const chart of this.charts) {
       const shown = this.onChart(id, chart).map((instanceId) => ({ instanceId, params: chart.getIndicatorConfig(instanceId)?.params ?? {} }));
       chart.removeIndicators(shown.map((s) => s.instanceId));
@@ -170,11 +173,19 @@ export class Library {
     for (const chart of this.charts) chart.removeIndicators(this.onChart(id, chart));
     this.plugins.get(id)?.dispose();
     this.plugins.delete(id);
+    this.compiled.delete(id);
     this.problems.delete(id);
+    this.share();
     const at = this.scripts.findIndex((s) => s.id === id && !s.builtIn);
     if (at >= 0) this.scripts.splice(at, 1);
     this.save();
     this.onChange();
+  }
+
+  /** Sends every indicator the code of the others, so one can read another's lines with `ta.custom`. */
+  private share(): void {
+    const sources = Object.fromEntries(this.compiled);
+    for (const plugin of this.plugins.values()) plugin.share(sources);
   }
 
   /** The timeframes read by the indicators that are on `chart`. */

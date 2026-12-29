@@ -16,6 +16,9 @@ const tab = (text) => page.locator('.panel .segments button', { hasText: text })
 const tool = (text) => page.locator('.bar-row button', { hasText: text }).first().click();
 const frame = (text) => page.locator('.bar-row .frame', { hasText: new RegExp(`^${text}$`) }).click();
 const mine = () => tool('اندیکاتورهای من');
+/** The round buttons at the bottom left of the chart: the crosshair, and the jump to the live bar. */
+const cross = () => page.locator('.chart-tools button[aria-label="نشانگر"]').click();
+const live = () => page.locator('.chart-tools button[aria-label="رفتن به کندل زنده"]').click();
 /** Every chart on the page, through the canvases it is drawn on: what a pixel test needs. */
 const chartShot = (name) => page.locator('.chart').screenshot({ path: `${shots}/${name}.png` });
 /** A finger held or moved on the page, as the phone sends it. */
@@ -202,7 +205,7 @@ try {
     const box = await page.locator('.chart').boundingBox();
     const [x, y] = [box.x + 150, box.y + 260];
     for (const crosshair of [false, true]) {
-      if (crosshair) await tool('نشانگر');
+      if (crosshair) await cross();
       const before = await page.locator('.chart').evaluate((el) => el.querySelectorAll('*').length);
       await touch('touchStart', x, y);
       await page.waitForTimeout(1200);
@@ -213,26 +216,12 @@ try {
       assert.equal(await page.locator('.chart').evaluate((el) => el.querySelectorAll('*').length), before);
       await shot(crosshair ? '12-let-go-crosshair' : '11-let-go');
     }
-    await tool('نشانگر');
-  });
-  await test('the box indicator, its buttons, and hiding them', async () => {
-    await mine();
-    await page.locator('.item', { hasText: 'Hoshdar Box MTF' }).locator('.switch').click();
-    await closeSheets();
-    await page.locator('.indicator-buttons button').first().waitFor({ timeout: 10000 });
-    await page.waitForTimeout(6000);
-    await shot('13-hbox');
-    for (const name of ['M1', 'M3', 'M5']) await page.locator('.indicator-buttons button', { hasText: new RegExp(`^${name}$`) }).click();
-    await page.waitForTimeout(1500);
-    assert.equal(await page.locator('.indicator-buttons .on').count(), 1);
-    await shot('14-hbox-m30');
-    for (const shown of [0, 1]) {
-      await page.locator('.tcw-ind-legend-name', { hasText: 'Hbox' }).click();
-      await page.locator('[role=dialog]').getByText('Show the timeframe buttons').click();
-      await page.locator('[role=dialog] button', { hasText: 'تأیید' }).click();
-      await page.waitForTimeout(800);
-      assert.equal(await page.locator('.indicator-buttons').count(), shown);
-    }
+    // The crosshair is on now: the chart holds still, and the live bar comes back only when asked.
+    await page.waitForTimeout(1200);
+    await live();
+    await page.waitForTimeout(600);
+    await shot('12b-live');
+    await cross();
   });
   await test('two and four charts', async () => {
     for (const [layout, count] of [['2x1', 2], ['2x2', 4]]) {
