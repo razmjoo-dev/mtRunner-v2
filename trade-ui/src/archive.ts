@@ -8,6 +8,8 @@ import type { Market, SymbolRow, SymbolSpec } from './market';
  */
 
 const NAME = 'mt5-archive';
+/** The timeframes kept on the phone: the only ones a save may ask for. */
+export const SAVED_TIMEFRAMES: readonly TimeFrame[] = ['1m', '3m', '5m', '30m'];
 /** Bars asked for in one go from MetaTrader. */
 const PAGE = 5000;
 /** A safety stop: this many pages at most in one save or update. */
@@ -133,7 +135,11 @@ async function fetchBars(market: Market, symbol: string, timeframe: TimeFrame, d
 export async function save(market: Market, symbol: string, timeframe: TimeFrame, days: number, progress: (text: string) => void): Promise<number> {
   const spec = await market.spec(symbol);
   const row = market.symbols.find((s) => s.name === symbol) ?? { name: symbol, description: spec.description, path: spec.path, watched: false };
-  const bars = await fetchBars(market, symbol, timeframe, days, 0, progress);
+  if (!SAVED_TIMEFRAMES.includes(timeframe)) throw new Error(`فقط ${SAVED_TIMEFRAMES.join('، ')} ذخیره می‌شود.`);
+  const fetched = await fetchBars(market, symbol, timeframe, days, 0, progress);
+  // The pages come whole: only the newest `days` trading days are kept, not what the last page reached into.
+  const newest = new Set([...new Set(fetched.map((bar) => tradingDay(bar.time)))].sort((a, b) => b - a).slice(0, days));
+  const bars = fetched.filter((bar) => newest.has(tradingDay(bar.time)));
   const packed = pack(bars);
   if (packed.time.length === 0) throw new Error(`برای ${symbol} ${timeframe} کندلی از متاتریدر نیامد. متاتریدر را باز کنید، نماد را در Market Watch ببینید و چند لحظه بعد دوباره امتحان کنید.`);
   const key = keyOf(symbol, timeframe);

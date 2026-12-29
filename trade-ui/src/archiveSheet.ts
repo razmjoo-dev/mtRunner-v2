@@ -1,7 +1,8 @@
 import type { TimeFrame } from '@tradecanvas/chart';
 import * as archive from './archive';
+import { SAVED_TIMEFRAMES } from './archive';
 import { confirmSheet, h, openSheet, put, toast } from './dom';
-import { CHART_TIMEFRAMES, type Market } from './market';
+import { type Market } from './market';
 
 const DAY_TEXT = (time: number): string => new Date(time).toLocaleDateString('fa-IR', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' });
 
@@ -15,7 +16,7 @@ export function openArchive(market: Market): void {
 
   const symbol = h('select', { 'aria-label': 'نماد' });
   const timeframe = h('select', { 'aria-label': 'تایم‌فریم' });
-  for (const frame of CHART_TIMEFRAMES) put(timeframe, h('option', { value: frame }, frame));
+  for (const frame of SAVED_TIMEFRAMES) put(timeframe, h('option', { value: frame }, frame));
   timeframe.value = '5m';
   const days = h('input', { type: 'number', min: '1', max: '400', inputmode: 'numeric', value: '30', 'aria-label': 'تعداد روز معاملاتی' });
   const note = h('p', { class: 'note' });

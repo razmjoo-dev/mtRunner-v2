@@ -124,6 +124,13 @@ defineIndicator({
     { key: 'over', title: 'Overbought', kind: 'markers', shape: 'xCross', position: 'aboveBar', color: '#00ffff', size: 7 },
     { key: 'under', title: 'Oversold', kind: 'markers', shape: 'xCross', position: 'belowBar', color: '#00ffff', size: 7 },
   ],
+  // The moments an alert can be set on, beside the lines above (the flags are not drawn).
+  alertConditions: [
+    { key: 'risingFlag', title: 'کندل صعودی (هشدارباکس سفید)', message: 'کندل صعودی شد' },
+    { key: 'fallingFlag', title: 'کندل نزولی (هشدارباکس خاکستری)', message: 'کندل نزولی شد' },
+    { key: 'overFlag', title: 'اشباع خرید', message: 'اشباع خرید' },
+    { key: 'underFlag', title: 'اشباع فروش', message: 'اشباع فروش' },
+  ],
   // Small buttons at the chart's top right; each switches an on/off input.
   buttons: { show: 'InpShowPanel', items: FRAMES.map((frame) => ({ input: frame.on, label: frame.label, colorInput: frame.color })) },
 
@@ -131,11 +138,17 @@ defineIndicator({
     const { up, down } = upDown(bars, inputs.InpSmoother);
     const n = bars.length;
     const lines = { rising: new Array(n).fill(null), falling: new Array(n).fill(null), over: new Array(n).fill(null), under: new Array(n).fill(null) };
+    // 1 on the bars a moment holds, 0 on the others: what an alert is set on (`alertConditions`, not drawn).
+    const flags = { risingFlag: new Array(n).fill(0), fallingFlag: new Array(n).fill(0), overFlag: new Array(n).fill(0), underFlag: new Array(n).fill(0) };
     for (let i = 0; i < n; i++) {
-      if (inputs.InpColorCandles) lines[up[i] > down[i] ? 'rising' : 'falling'][i] = bars.close[i];
+      if (inputs.InpColorCandles) {
+        const rising = up[i] > down[i];
+        lines[rising ? 'rising' : 'falling'][i] = bars.close[i];
+        flags[rising ? 'risingFlag' : 'fallingFlag'][i] = 1;
+      }
       if (!inputs.InpShowShapes) continue;
-      if (up[i] > inputs.InpOB) lines.over[i] = bars.high[i];
-      if (down[i] < inputs.InpOS) lines.under[i] = bars.low[i];
+      if (up[i] > inputs.InpOB) { lines.over[i] = bars.high[i]; flags.overFlag[i] = 1; }
+      if (down[i] < inputs.InpOS) { lines.under[i] = bars.low[i]; flags.underFlag[i] = 1; }
     }
 
     const drawings = [];
@@ -150,6 +163,6 @@ defineIndicator({
         if (inputs.InpMidShow) drawings.push({ kind: 'line', behind: true, from: { time: from, value: middle }, to: { time: to, value: middle }, color, lineStyle: 'dotted' });
       }
     }
-    return { ...lines, drawings };
+    return { ...lines, ...flags, drawings };
   },
 });

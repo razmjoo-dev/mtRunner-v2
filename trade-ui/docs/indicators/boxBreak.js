@@ -161,13 +161,21 @@ defineIndicator({
     { key: 'buy', title: 'خرید', kind: 'markers', shape: 'triangleUp', position: 'belowBar', color: '#26a69a' },
     { key: 'sell', title: 'فروش', kind: 'markers', shape: 'triangleDown', position: 'aboveBar', color: '#ef5350' },
   ],
+  // The moments an alert can be set on: a buy, a sell (the flags above, not drawn).
+  alertConditions: [
+    { key: 'buyFlag', title: 'خرید', message: 'سیگنال خرید' },
+    { key: 'sellFlag', title: 'فروش', message: 'سیگنال فروش' },
+  ],
 
   calculate({ bars, inputs, chart }) {
     const n = bars.length;
     const buy = new Array(n).fill(null);
     const sell = new Array(n).fill(null);
+    // 1 on the bars with an entry: what an alert can be set on (`alertConditions`).
+    const buyFlag = new Array(n).fill(0);
+    const sellFlag = new Array(n).fill(0);
     const drawings = [];
-    if (n < 2) return { buy, sell, drawings };
+    if (n < 2) return { buy, sell, buyFlag, sellFlag, drawings };
 
     // پوینت: طلا ۰٫۰۱ (پیپ ۰٫۱ = ۱۰ پوینت). خطوط حد ضرر و حد سود دقیقاً روی قیمت حد کشیده می‌شوند.
     const point = chart.point > 0 ? chart.point : 0;
@@ -341,8 +349,8 @@ defineIndicator({
           slDistance,
           tpDistance,
         };
-        if (side === 'buy') buy[i] = entry;
-        else sell[i] = entry;
+        if (side === 'buy') { buy[i] = entry; buyFlag[i] = 1; }
+        else { sell[i] = entry; sellFlag[i] = 1; }
       }
       if (pool) levels.push({ ...pool, to, day: dayOf(bars.time[to]) });
       return { balance, worst, levels, trades, open, calledAt, calls: calledAt >= 0 ? 1 : 0 };
@@ -492,6 +500,6 @@ defineIndicator({
       borderColor: '#2a303a',
     });
 
-    return { buy, sell, drawings };
+    return { buy, sell, buyFlag, sellFlag, drawings };
   },
 });

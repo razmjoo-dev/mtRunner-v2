@@ -16,6 +16,7 @@ import { playAlert, unlockSound } from './sound';
 import { Library } from './library';
 import { CHART_TIMEFRAMES, Market } from './market';
 import { native } from './native';
+import { trades, type Trade } from './history';
 import { TradePanel } from './panel';
 import { explain, explainTrade } from './words';
 import { DemoAccount, DemoVenue, loadDemoSettings, saveDemoSettings, type DemoSettings } from './demo';
@@ -331,11 +332,14 @@ function adopt(widget: ChartWidget): void {
   chart.on('executionError', () => {});
   // An alert that goes off makes its sound, and says what it is: on the headset when one is in use.
   chart.on('alertTriggered', ({ payload: alert }) => {
-    toast(`هشدار: ${alert.message || alert.label || alert.symbol || 'قیمت به سطح رسید'}`);
+    const text = alert.message || alert.label || alert.symbol || 'قیمت به سطح رسید';
+    toast(`هشدار: ${text}`);
+    native.alert('هشدار نمودار', text);
     playAlert();
   });
   chart.on('indicatorAlert', ({ payload: alert }) => {
     toast(`هشدار ${alert.name}: ${alert.message}`);
+    native.alert(`هشدار ${alert.name}`, alert.message);
     playAlert();
   });
   // A finger held on the chart pins a box of that bar's figures: not wanted here, and the chart has no switch for it.
@@ -405,15 +409,88 @@ const save = () => {
   if (keeping && grid) localStorage.setItem(VIEW, grid.getLayoutContent());
 };
 /** The view is kept a moment after the last change: one write, not one per change. */
+setInterval(() => void markTrades(), 20_000);
 const keepView = (): void => {
   clearTimeout(saving);
   saving = window.setTimeout(save, 800);
 };
 document.addEventListener('visibilitychange', () => document.hidden && save());
+/** The money a move of one in price is worth for one unit here: what MetaTrader counts (tick value over tick size, else the contract). */
+const worthSet = new Map<ChartWidget, string>();
+function worthOf(widget: ChartWidget): void {
+  const symbol = widget.getSymbol();
+  void market.spec(symbol).then((spec) => {
+    const worth = spec.tickSize > 0 && spec.tickValue > 0 ? spec.tickValue / spec.tickSize : spec.contract;
+    if (!(worth > 0)) return;
+    const key = `${symbol}|${worth}`;
+    // The chart answers a market change with a change of its state: only a new worth is said.
+    if (worthSet.get(widget) === key) return;
+    worthSet.set(widget, key);
+    // Only the worth is said: the market type is the one the symbols of MetaTrader trade as (no exchange rules).
+    widget.getChart().setMarket({ type: 'forex', contractMultiplier: worth });
+  }, () => {});
+}
+
+/** The trades of the charts, as MetaTrader shows them: a dashed line from open to close (green: the target, red: the stop, grey: by hand), and the fills marked. */
+const TRADE_LINE = 'trade: ';
+const tradesShown = new Map<ChartWidget, string>();
+let tradesBusy = false;
+let tradesAt = 0;
+const lineColor = (by: 'stop' | 'target' | 'manual'): string => (by === 'stop' ? '#ef5350' : by === 'target' ? '#26a69a' : '#97a0ae');
+async function markTrades(): Promise<void> {
+  // The history is asked for at most every few seconds, and not again while it is on its way.
+  if (tradesBusy || !keeping || charts.size === 0 || Date.now() - tradesAt < 5000) return;
+  tradesBusy = true;
+  tradesAt = Date.now();
+  try {
+    const closed: Trade[] = [];
+    if (market.live?.connected) closed.push(...trades(await live.history(365)).map((t) => ({ ...t, key: `live:${t.key}` })));
+    if (demoView) closed.push(...trades(await demoView.history(0)).map((t) => ({ ...t, key: `demo:${t.key}` })));
+    for (const widget of charts.keys()) {
+      const symbol = widget.getSymbol();
+      const mine = closed.filter((t) => t.symbol === symbol);
+      const signature = JSON.stringify(mine.map((t) => [t.key, t.openTime, t.closeTime, t.open, t.close, t.stop, t.target, t.by, t.net]));
+      if (tradesShown.get(widget) === signature) continue;
+      tradesShown.set(widget, signature);
+      const chart = widget.getChart();
+      const old = chart.getDrawings().filter((d) => d.name?.startsWith(TRADE_LINE)).map((d) => d.id);
+      if (old.length > 0) {
+        chart.setDrawingsLocked(old, false);
+        chart.removeDrawings(old);
+      }
+      for (const t of mine) {
+        chart.addDrawing({
+          type: 'trendLine',
+          anchors: [{ time: t.openTime * 1000, price: t.open }, { time: t.closeTime * 1000, price: t.close }],
+          style: { color: lineColor(t.by), lineWidth: 1, lineStyle: 'dashed' },
+          locked: true,
+          name: TRADE_LINE + t.key,
+        });
+      }
+      // The fills are marked as MetaTrader marks them; one that the chart has already is not marked again.
+      const have = new Set(chart.getFills().map((f) => `${Math.floor(f.time / 1000)}|${f.price}|${f.side}`));
+      for (const t of mine) {
+        const opening = { side: t.side as 'buy' | 'sell', time: t.openTime, price: t.open, pnl: undefined, reason: 'order' as const, kind: 'open' };
+        const closing = { side: (t.side === 'buy' ? 'sell' : 'buy') as 'buy' | 'sell', time: t.closeTime, price: t.close, pnl: t.profit, reason: (t.by === 'stop' ? 'stopLoss' : t.by === 'target' ? 'takeProfit' : 'close') as 'stopLoss' | 'takeProfit' | 'close', kind: 'close' };
+        for (const mark of [opening, closing]) {
+          if (have.has(`${mark.time}|${mark.price}|${mark.side}`)) continue;
+          chart.addFill({ orderId: `${t.key}:${mark.kind}`, symbol, side: mark.side, price: mark.price, quantity: t.volume, time: mark.time * 1000, positionId: t.key, pnl: mark.pnl, reason: mark.reason });
+        }
+      }
+    }
+  } catch {
+    // The history did not come (MetaTrader is not answering): the marks wait for the next try.
+  } finally {
+    tradesBusy = false;
+  }
+}
+
 /** What a chart shows changed: MetaTrader is told what to send, and the view is kept. */
 function changed(): void {
   if (!keeping) return;
+  void markTrades();
   market.setShown([...charts.keys()].map((widget) => ({ symbol: widget.getSymbol(), reads: library.reads(widget.getChart()) })));
+  for (const widget of charts.keys()) worthOf(widget);
   for (const symbol of new Set([...charts.keys()].map((widget) => widget.getSymbol()))) void market.spec(symbol).then(refresh, () => {});
   keepView();
   library.onChange();

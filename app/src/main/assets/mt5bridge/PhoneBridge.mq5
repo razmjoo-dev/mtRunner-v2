@@ -444,11 +444,18 @@ void Deals(const Request &r)
       if(deal == 0 || (type != DEAL_TYPE_BUY && type != DEAL_TYPE_SELL))
          continue;
       string s = HistoryDealGetString(deal, DEAL_SYMBOL);
-      text += StringFormat("%s{\"deal\":\"%I64u\",\"order\":\"%I64d\",\"position\":\"%I64d\",\"symbol\":%s,\"side\":\"%s\",\"entry\":%d,\"reason\":%d,\"volume\":%s,\"price\":%s,\"time\":%I64d,\"profit\":%s,\"swap\":%s,\"commission\":%s}",
+      // The stop and the target are the deal's order's: a deal's own does not carry them.
+      double stop = 0, target = 0;
+      if(HistoryOrderSelect((ulong)HistoryDealGetInteger(deal, DEAL_ORDER)))
+        {
+         stop = HistoryOrderGetDouble((ulong)HistoryDealGetInteger(deal, DEAL_ORDER), ORDER_SL);
+         target = HistoryOrderGetDouble((ulong)HistoryDealGetInteger(deal, DEAL_ORDER), ORDER_TP);
+        }
+      text += StringFormat("%s{\"deal\":\"%I64u\",\"order\":\"%I64d\",\"position\":\"%I64d\",\"symbol\":%s,\"side\":\"%s\",\"entry\":%d,\"reason\":%d,\"volume\":%s,\"price\":%s,\"time\":%I64d,\"profit\":%s,\"swap\":%s,\"commission\":%s,\"sl\":%s,\"tp\":%s}",
                            found > 0 ? "," : "", deal, HistoryDealGetInteger(deal, DEAL_ORDER), HistoryDealGetInteger(deal, DEAL_POSITION_ID), Q(s), type == DEAL_TYPE_BUY ? "buy" : "sell",
                            (int)HistoryDealGetInteger(deal, DEAL_ENTRY), (int)HistoryDealGetInteger(deal, DEAL_REASON),
                            N(HistoryDealGetDouble(deal, DEAL_VOLUME), 8), N(HistoryDealGetDouble(deal, DEAL_PRICE), 8), HistoryDealGetInteger(deal, DEAL_TIME_MSC),
-                           N(HistoryDealGetDouble(deal, DEAL_PROFIT), 2), N(HistoryDealGetDouble(deal, DEAL_SWAP), 2), N(HistoryDealGetDouble(deal, DEAL_COMMISSION) + HistoryDealGetDouble(deal, DEAL_FEE), 2));
+                           N(HistoryDealGetDouble(deal, DEAL_PROFIT), 2), N(HistoryDealGetDouble(deal, DEAL_SWAP), 2), N(HistoryDealGetDouble(deal, DEAL_COMMISSION) + HistoryDealGetDouble(deal, DEAL_FEE), 2), N(stop, 8), N(target, 8));
       found++;
      }
    Answer(r, "\"deals\":[" + text + "]");

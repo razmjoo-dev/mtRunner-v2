@@ -116,6 +116,9 @@ export interface Deal {
   profit: number;
   swap: number;
   commission: number;
+  /** The stop and the target the position opened with, 0 for none (the MetaTrader order's). */
+  stop?: number;
+  target?: number;
 }
 
 /** MetaTrader's timeframes by the chart's names. The chart builds any other from these. */
@@ -323,8 +326,8 @@ export class Market {
 
   async deals(days: number): Promise<Deal[]> {
     const from = this.clock.toServer(Math.floor(Date.now() / 1000) - days * 86_400);
-    const { deals } = await native.request<{ deals: Deal[] }>({ op: 'deals', from, limit: 300 });
-    return deals.map((deal) => ({ ...deal, time: this.clock.toUtc(deal.time) }));
+    const { deals } = await native.request<{ deals: (Deal & { sl?: number; tp?: number })[] }>({ op: 'deals', from, limit: 300 });
+    return deals.map(({ sl, tp, ...deal }) => ({ ...deal, time: this.clock.toUtc(deal.time), stop: sl ?? 0, target: tp ?? 0 }));
   }
 
   /**

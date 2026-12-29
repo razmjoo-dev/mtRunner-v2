@@ -29,7 +29,7 @@ b.buy { color: var(--up); } b.sell { color: var(--down); }
 .account { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .handle { width: 100%; min-height: 26px; padding: 0 10px; background: none; border-radius: 0; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 12px; color: var(--dim); } .bar-row:not([hidden]) + .handle { border-top: 1px solid var(--line); } .handle .icn { width: 16px; height: 16px; } .handle-text { display: flex; align-items: center; gap: 6px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); flex: none; } .dot.ok { background: var(--up); } .dot.warn { background: #ffb300; } .dot.off { background: var(--down); }
-.stage { flex: 1; min-height: 0; display: flex; flex-direction: column; } .chart-holder { flex: 1; min-height: 0; min-width: 0; position: relative; } .chart { position: absolute; inset: 0; }
+.stage { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; } .chart-holder { flex: 1; min-height: 0; min-width: 0; position: relative; } .chart { position: absolute; inset: 0; }
 /* The bar over the charts stands in for each chart's own toolbar and drawing button; it presses them. */
 .chart .tcw-toolbar, .chart .tcw-sidebar-fab { display: none !important; }
 /* دکمه‌های گرد پایین‌چپ نمودار، هم‌رنگ خود نمودار: نشانگر، پنل معامله، کندل زنده. */
@@ -45,7 +45,7 @@ b.buy { color: var(--up); } b.sell { color: var(--down); }
 .crosshair-layer.on { pointer-events: auto; }
 /* خط نشانگر از بالای پنل قیمت تا پایین اسیلاتورها: خود نمودار آن را فقط روی پنل قیمت می‌کشد. */
 .crosshair-line { position: absolute; left: 0; top: 0; width: 1px; background: #6a6966; pointer-events: none; }
-.panel { flex: none; max-height: 56%; display: flex; flex-direction: column; background: var(--panel); border-top: 1px solid var(--line); }
+.panel { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; max-height: 56%; display: flex; flex-direction: column; background: var(--panel); border-top: 1px solid var(--line); }
 .panel header { display: flex; align-items: center; gap: 4px; padding: 6px 10px 0; } .panel header .segments { flex: 1; margin: 0; }
 .panel-money { background: none; min-height: 30px; font-size: 13px; color: var(--dim); display: flex; justify-content: center; gap: 10px; } .panel-money .n { color: var(--text); } .panel-money .up { color: var(--up); } .panel-money .down { color: var(--down); }
 .panel-body { overflow: auto; padding: 0 12px 12px; min-height: 0; } .panel-body h3 { font-size: 13px; color: var(--dim); margin: 14px 0 4px; font-weight: 500; } .panel-symbol { margin: 0; text-align: center; }
@@ -78,9 +78,13 @@ b.buy { color: var(--up); } b.sell { color: var(--down); }
 .connect { height: 100%; overflow: auto; max-width: 480px; margin: auto; padding: calc(24px + env(safe-area-inset-top)) 20px 24px; } .connect h1 { font-size: 20px; margin: 0; } .connect .wide { margin-top: 10px; }
 .progress { text-align: center; padding: 24px 0; } .spinner { width: 32px; height: 32px; border: 3px solid var(--line); border-top-color: var(--main); border-radius: 50%; margin: 0 auto 12px; animation: spin 1s linear infinite; } @keyframes spin { to { transform: rotate(1turn); } }
 #toast { position: fixed; inset-inline: 16px; top: calc(48px + env(safe-area-inset-top)); margin: auto; max-width: 480px; background: #313846; border-radius: 10px; padding: 10px 14px; opacity: 0; pointer-events: none; transition: opacity .15s; z-index: 2000; white-space: pre-line; } #toast.show { opacity: 1; } #toast.bad { background: #6b2528; }
-@media (max-height: 480px) and (orientation: landscape) { .stage { flex-direction: row; } .panel { width: 320px; max-height: none; border-top: 0; border-inline-start: 1px solid var(--line); } .deal .trade { padding: 0 9px; font-size: 13px; } .bar-row button { min-height: 38px; } .handle { min-height: 22px; } }
+@media (max-height: 480px) and (orientation: landscape) { .stage { flex-direction: row; } .panel { top: 0; left: auto; right: 0; width: 320px; max-height: none; border-top: 0; border-inline-start: 1px solid var(--line); } .deal .trade { padding: 0 9px; font-size: 13px; } .bar-row button { min-height: 38px; } .handle { min-height: 22px; } }
 .chart .tcw-host-layer { z-index: 4; }
 
 /* روز معاملاتی برای لود: ورودی کوچک کنار دکمه‌های نوار بالا. */
 .days-label { display: flex; align-items: center; gap: 4px; padding: 0 6px; font-size: 12px; color: #97a0ae; }
 .days { width: 52px; min-height: 30px; padding: 2px 4px; border: 1px solid #2a2b2f; border-radius: 8px; background: #1b1c1f; color: #e6e9ee; font: inherit; text-align: center; }
+/* One closed position in the history: a box with its prices, levels, commission and net result. */
+.trade-box { display: flex; flex-direction: column; gap: 3px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin: 6px 0; }
+.trade-box.stop { border-color: var(--down); } .trade-box.target { border-color: var(--up); }
+.trade-head { display: flex; align-items: center; gap: 8px; } .trade-net { font-weight: 600; }

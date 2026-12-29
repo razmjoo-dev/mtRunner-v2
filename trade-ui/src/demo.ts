@@ -42,6 +42,12 @@ export interface DemoFill {
   quantity: number;
   pnl: number | undefined;
   commission: number;
+  /** The position it opened or closed, and why it filled. */
+  position: string;
+  reason: string | undefined;
+  /** The stop and the target its position had at the fill (0 for none). */
+  stop: number;
+  target: number;
 }
 
 /**
@@ -51,6 +57,7 @@ export interface DemoFill {
  */
 export class DemoAccount extends PaperExecutionAdapter {
   readonly fills: DemoFill[] = [];
+  private readonly levels = new Map<string, { stop: number; target: number }>();
   /** The margin call has happened: trading stopped. */
   halted = false;
   private readonly lastMark = new Map<string, number>();
@@ -58,7 +65,11 @@ export class DemoAccount extends PaperExecutionAdapter {
   constructor(readonly settings: DemoSettings, private readonly pointOf: (symbol: string) => number, private readonly onCall: () => void) {
     super({ balance: settings.capital, leverage: settings.leverage, commission: settings.commission > 0 ? { perUnit: settings.commission } : undefined });
     this.on<FillEvent>('fill', ({ data }) => {
-      this.fills.push({ time: data.time, symbol: data.symbol ?? '', side: data.side, price: data.price, quantity: data.quantity, pnl: data.pnl, commission: data.commission ?? 0 });
+      // A position keeps its stop and target: the fill of its opening has them, and so does its closing one.
+      const open = data.positionId ? this.getPositions().find((p) => p.id === data.positionId) : undefined;
+      if (open && data.positionId) this.levels.set(data.positionId, { stop: open.stopLoss ?? 0, target: open.takeProfit ?? 0 });
+      const levels = data.positionId ? this.levels.get(data.positionId) : undefined;
+      this.fills.push({ time: data.time, symbol: data.symbol ?? '', side: data.side, price: data.price, quantity: data.quantity, pnl: data.pnl, commission: data.commission ?? 0, position: data.positionId ?? '', reason: data.reason, stop: levels?.stop ?? 0, target: levels?.target ?? 0 });
     });
   }
 
@@ -214,11 +225,13 @@ export class DemoVenue implements Venue {
       .map((fill, index): Deal => ({
         deal: String(index),
         order: '',
-        position: '',
         symbol: fill.symbol,
         side: fill.side,
+        position: fill.position,
         entry: fill.pnl === undefined ? 0 : 1,
-        reason: 0,
+        reason: fill.reason === 'stopLoss' ? 4 : fill.reason === 'takeProfit' ? 5 : 0,
+        stop: fill.stop,
+        target: fill.target,
         volume: fill.quantity,
         price: fill.price,
         // The adapter's times are in milliseconds; the panel's are in seconds.

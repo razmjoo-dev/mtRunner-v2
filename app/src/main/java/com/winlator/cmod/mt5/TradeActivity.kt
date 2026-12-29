@@ -1,7 +1,13 @@
 package com.winlator.cmod.mt5
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.pm.PackageManager
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.ViewGroup
@@ -15,6 +21,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.IOException
@@ -88,6 +95,22 @@ class TradeActivity : AppCompatActivity(), HiddenTerminal.Listener {
         if (!isDestroyed) web.evaluateJavascript("window.__mt5 && window.__mt5('$kind', ${JSONObject.quote(payload)})", null)
     }
 
+    /** An alert of a chart, on the phone's notification bar: it shows with the screen off too, and the page's sound is the same. */
+    private fun alertNotification(title: String, text: String) {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        val channel = "mt5-alerts"
+        manager.createNotificationChannel(NotificationChannel(channel, "هشدارهای نمودار", NotificationManager.IMPORTANCE_HIGH))
+        val note = Notification.Builder(this, channel)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .build()
+        manager.notify((System.currentTimeMillis() % 100000).toInt(), note)
+    }
+
     /** What the page can ask of the app (`Mt5Native` in the page's src/native.ts). Called off the main thread. */
     private inner class Bridge {
         @JavascriptInterface fun post(text: String): String = HiddenTerminal.post(text)
@@ -99,6 +122,7 @@ class TradeActivity : AppCompatActivity(), HiddenTerminal.Listener {
         @JavascriptInterface fun stop() = HiddenTerminal.stop(this@TradeActivity)
         @JavascriptInterface fun openPrograms() = runOnUiThread { finish() }
         @JavascriptInterface fun saveImage(name: String, base64: String): String = Pictures.save(this@TradeActivity, name, base64)
+        @JavascriptInterface fun alert(title: String, text: String) = alertNotification(title, text)
     }
 
     /** Serves the page from the app and MetaTrader's answers from its folder; nothing else is reachable. */

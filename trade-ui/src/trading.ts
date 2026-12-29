@@ -1,3 +1,4 @@
+import { trades } from './history';
 import type { Market, PendingOrder, Position, SymbolSpec } from './market';
 import type { Venue } from './venue';
 import { busy, confirmSheet, decimals, h, ltr, money, openSheet, put, readNumber, toast, tone } from './dom';
@@ -288,17 +289,27 @@ export function historyList(venue: Venue): Part {
     put(ranges, ...([[1, 'امروز'], [7, 'هفته'], [30, 'ماه'], [365, 'سال']] as const).map(([d, name]) => h('button', { class: d === days ? 'on' : '', onclick: () => void load(d) }, name)));
     put(list, h('p', { class: 'note' }, 'در حال گرفتن…'));
     try {
-      const deals = (await venue.history(days)).sort((a, b) => b.time - a.time);
+      // One box per position: its prices, its stop and target, its commission, and what it made or lost after the commission.
+      const closed = trades(await venue.history(days));
       if (mine !== asked) return;
-      const sum = deals.reduce((s, d) => s + d.profit + d.swap + d.commission, 0);
+      const sum = closed.reduce((s, t) => s + t.net, 0);
+      const BY = { stop: 'حد ضرر', target: 'حد سود', manual: 'بسته‌شده' } as const;
       put(
         list,
-        h('div', { class: 'facts' }, h('span', {}, `جمع ${deals.length} مورد`), ltr(money(sum), tone(sum))),
-        deals.length === 0 && h('p', { class: 'note' }, 'در این بازه معامله‌ای نیست.'),
-        ...deals.map((d) => {
-          const net = d.profit + d.swap + d.commission;
-          return h('div', { class: 'item flat' }, h('b', { class: d.side }, SIDES[d.side]), h('span', { class: 'grow' }, ltr(d.symbol, 'strong'), ltr(`${d.volume} @ ${d.price} · ${inIran(d.time)}`), h('small', {}, d.entry === 0 ? 'ورود' : 'خروج')), ltr(money(net), tone(net)));
-        }),
+        h('div', { class: 'facts' }, h('span', {}, `جمع ${closed.length} معامله`), ltr(money(sum), tone(sum))),
+        closed.length === 0 && h('p', { class: 'note' }, 'در این بازه معامله‌ای نیست.'),
+        ...closed.map((t) =>
+          h(
+            'div',
+            { class: `item trade-box ${t.by}` },
+            h('div', { class: 'trade-head' }, h('b', { class: t.side }, SIDES[t.side]), ltr(t.symbol, 'strong'), ltr(String(t.volume)), h('small', {}, BY[t.by])),
+            ltr(`باز ${t.open} · بسته ${t.close}`),
+            ltr(`حد ضرر ${t.stop > 0 ? t.stop : '—'} · حد سود ${t.target > 0 ? t.target : '—'}`),
+            ltr(`کمیسیون ${money(t.commission)}`),
+            h('small', {}, `${inIran(t.openTime)} تا ${inIran(t.closeTime)}`),
+            h('div', { class: 'trade-net' }, ltr(money(t.net), tone(t.net))),
+          ),
+        ),
       );
     } catch (error) {
       if (mine === asked) put(list, h('p', { class: 'note bad' }, explain(error)));

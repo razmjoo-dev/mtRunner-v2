@@ -241,13 +241,21 @@ defineIndicator({
     { key: 'buy', title: 'خرید', kind: 'markers', shape: 'triangleUp', position: 'belowBar', color: '#26a69a' },
     { key: 'sell', title: 'فروش', kind: 'markers', shape: 'triangleDown', position: 'aboveBar', color: '#ef5350' },
   ],
+  // The moments an alert can be set on: a buy, a sell (the flags above, not drawn).
+  alertConditions: [
+    { key: 'buyFlag', title: 'خرید', message: 'سیگنال خرید' },
+    { key: 'sellFlag', title: 'فروش', message: 'سیگنال فروش' },
+  ],
 
   calculate({ bars, inputs, ta, chart }) {
     const n = bars.length;
     const buy = new Array(n).fill(null);
     const sell = new Array(n).fill(null);
+    // 1 on the bars with an entry: what an alert can be set on (`alertConditions`).
+    const buyFlag = new Array(n).fill(0);
+    const sellFlag = new Array(n).fill(0);
     const drawings = [];
-    if (n < 2) return { buy, sell, drawings };
+    if (n < 2) return { buy, sell, buyFlag, sellFlag, drawings };
 
     // رنگ کندل از هشدارباکس: 1 سفید، -1 خاکستری، 0 نامعلوم.
     const hbox = ta.custom('hboxMTF', { InpSmoother: inputs.InpHboxSmoother, InpShowBox: false, InpShowShapes: false, InpColorCandles: true });
@@ -335,6 +343,6 @@ defineIndicator({
       drawings.push({ kind: 'table', position: 'top-right', columns: 2, rows: row, cells, background: '#0f1217e6', frameColor: '#2a303a', borderColor: '#2a303a' });
     }
 
-    return { buy, sell, drawings };
+    return { buy, sell, buyFlag, sellFlag, drawings };
   },
 });
