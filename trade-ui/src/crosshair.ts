@@ -9,7 +9,10 @@ interface Host {
 }
 
 /** Long press before the crosshair comes on, in ms. */
-const HOLD_MS = 450;
+const HOLD_MS = 500;
+/** Two taps this close in time (ms) and place (px) turn it on too. */
+const DOUBLE_MS = 350;
+const DOUBLE_PX = 30;
 /** A finger that moves more than this (px) is not a press: it pans the chart. */
 const SLOP = 10;
 /** A press shorter than this, that did not move, is a tap: it turns the crosshair off. */
@@ -79,6 +82,8 @@ export class FreeCrosshair {
     const slot = widget.getSlot('chart');
     if (!slot) return;
     let held: { id: number; x: number; y: number; timer: number; event: PointerEvent } | null = null;
+    /** The last short, still press: a second one soon after, on the same place, turns the crosshair on. */
+    let lastTap: { time: number; x: number; y: number } | null = null;
     const cancel = () => {
       if (held) window.clearTimeout(held.timer);
       held = null;
@@ -87,6 +92,11 @@ export class FreeCrosshair {
       // With the crosshair on, the layer takes the press; this is only for when it is off.
       if (this.on || event.button !== 0) return;
       cancel();
+      if (lastTap && Date.now() - lastTap.time < DOUBLE_MS && Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) <= DOUBLE_PX) {
+        lastTap = null;
+        this.begin(widget, event);
+        return;
+      }
       const timer = window.setTimeout(() => {
         const start = held;
         held = null;
@@ -98,7 +108,10 @@ export class FreeCrosshair {
       if (held && event.pointerId === held.id && Math.hypot(event.clientX - held.x, event.clientY - held.y) > SLOP) cancel();
     };
     const up = (event: PointerEvent) => {
-      if (held && event.pointerId === held.id) cancel();
+      if (!held || event.pointerId !== held.id) return;
+      // Still and short of the hold: a tap, which may be the first of a double tap.
+      if (event.type === 'pointerup') lastTap = { time: Date.now(), x: held.x, y: held.y };
+      cancel();
     };
     // The device's own long-press menu would open over the crosshair: kept off for that press.
     const menu = (event: Event) => {
