@@ -1,0 +1,348 @@
+// ⚠️ کتابخانهٔ بک‌تست — بدون هیچ منطق شکست یا سیگنال. این کد از اپ حذف شده است و فقط برای کپی دستی است:
+// اول این فایل را بالای اندیکاتور خود کپی کن (قبل از defineIndicator)، بعد سیگنال‌هایت را بده.
+//
+// طلا (XAUUSD): اندازهٔ قرارداد ۱۰۰ اونس، پوینت ۰٫۰۱، پیپ ۰٫۱ (۱۰ پوینت). با ۰٫۰۱ لات هر ۱ دلار حرکت = ۱ دلار.
+//
+// ورودی: backtest(bars, signals, settings)
+//   bars      کندل‌های اندیکاتور (time, open, high, low, close)
+//   signals   آرایهٔ هم‌طول کندل‌ها؛ هر خانه null یا یک سیگنال:
+//             { side: 'buy' | 'sell', sl, slDistance, tpDistance, rr }
+//             sl          قیمت حد ضرر (۰ = ندارد)
+//             slDistance  فاصلهٔ حد ضرر از قیمت ورود (۰ = ندارد؛ اگر sl هم بدهی، sl مهم‌تر است)
+//             tpDistance  فاصلهٔ حد سود از قیمت ورود (۰ = ندارد)
+//             rr          حد سود = rr × فاصلهٔ حد ضرر (۰ = ندارد؛ اگر tpDistance هم بدهی، rr مهم‌تر است)
+//   settings  { capital, lotEvery, lotAmount, contract, leverage, point, spreadPoints, commission,
+//               compensate, callPercent, reverse, session: { on, start, end, closeAtEnd } }
+//             session.start/end: دقیقهٔ روز به وقت ایران (۰ تا ۱۴۳۹)؛ reverse: سیگنال مخالف، معامله را می‌بندد و معکوس باز می‌کند.
+//
+// قاعدهٔ اجرا: ورود با قیمت بسته‌شدن همان کندل سیگنال؛ خرید با اسک (بید + اسپرد). حد ضرر و حد سود از کندل بعد بررسی می‌شوند.
+// کال مارجین: وقتی سرمایه به «سرمایهٔ اولیه منهای درصد کال» برسد، معامله بسته و حساب دیگر معامله نمی‌کند.
+// خروجی: { balance, worst, calledAt, trades, open, days, callDays }؛ هر معامله: side, bar, entry, lots, sl, tp,
+//         slDistance, tpDistance, to, exit, why ('sl'|'tp'|'call'|'session'|'reverse'), gross, fee, day.
+
+const STEP = 0.01;
+const DAY = 86400000;
+const MINUTE = 60000;
+/** ساعت ایران (+۰۳:۳۰): روز معاملاتی همان روز ساعت ایران است. */
+const IRAN = 12600000;
+
+const dayOf = (time) => Math.floor((time + IRAN) / DAY);
+const minuteOf = (time) => Math.floor((((time + IRAN) % DAY) + DAY) % DAY / MINUTE);
+const dayDate = (day) => new Date(day * DAY).toISOString().slice(0, 10);
+const money = (value) => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const percent = (value) => `${value.toFixed(1)}%`;
+const signed = (value) => `${value >= 0 ? '+' : '−'}${money(Math.abs(value))}`;
+const count = (value, most) => Math.max(0, Math.min(most, Math.floor(Number(value) || 0)));
+const clock = (hour, minute) => `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+const clockOf = (time) => { const m = minuteOf(time); return clock(Math.floor(m / 60), m % 60); };
+
+/** Runs the signals over the bars. See the header for the inputs and the output. */
+function backtest(bars, signals, settings) {
+  const n = bars.length;
+  const point = settings.point > 0 ? settings.point : 0;
+  const contract = Math.max(1, settings.contract);
+  const leverage = Math.max(1, settings.leverage);
+  const capital = Math.max(1, settings.capital);
+  const spread = Math.max(0, settings.spreadPoints) * point;
+  const commission = Math.max(0, settings.commission);
+  const every = Math.max(1, settings.lotEvery);
+  const perStep = Math.max(STEP, settings.lotAmount);
+  // حد کال: سرمایهٔ اولیه منهای درصد ضرر؛ رسیدن سرمایه به این عدد یعنی کال مارجین، نسبت به بالانس اولیه.
+  const callLevel = capital * (1 - Math.min(100, Math.max(0, settings.callPercent)) / 100);
+  const session = settings.session && settings.session.on ? settings.session : null;
+
+  const inWindow = (i) => {
+    if (!session) return true;
+    const m = minuteOf(bars.time[i]);
+    // بازهٔ شبانه (مثلاً ۲۲ تا ۰۲) هم درست کار می‌کند.
+    return session.start <= session.end ? m >= session.start && m <= session.end : m >= session.start || m <= session.end;
+  };
+
+  /** حجم: به ازای هر «هر چند دلار» بالانس، «چند لات»؛ با مارجین سقف می‌خورد. */
+  const lotsFor = (available, price) => {
+    const blocks = Math.floor(Math.max(0, available) / every + 1e-9);
+    const lots = Math.max(STEP, Math.floor((blocks * perStep) / STEP + 1e-9) * STEP);
+    const most = Math.floor((Math.max(0, available) * leverage) / (price * contract) / STEP + 1e-9) * STEP;
+    return Math.round(Math.min(lots, most) * 100) / 100;
+  };
+
+  /** معامله‌ای که سیگنال کندل i می‌سازد؛ null اگر حجم یا حد‌ها معتبر نباشند. */
+  const openFor = (i, signal, balance) => {
+    const dir = signal.side === 'buy' ? 1 : -1;
+    const entry = bars.close[i] + (dir > 0 ? spread : 0);
+    const lots = lotsFor(balance, entry);
+    if (lots < STEP) return null;
+    let sl = signal.sl > 0 ? signal.sl : 0;
+    if (!sl && signal.slDistance > 0) sl = entry - dir * signal.slDistance;
+    if (sl && (dir > 0 ? sl >= entry : sl <= entry)) return null; // حد ضرر به سمت اشتباه: سیگنال باطل است
+    const slDistance = sl ? Math.abs(entry - sl) : 0;
+    let tpDistance = 0;
+    if (signal.rr > 0 && slDistance > 0) tpDistance = signal.rr * slDistance;
+    else if (signal.tpDistance > 0) tpDistance = signal.tpDistance;
+    // جبران: حد سود به اندازهٔ کمیسیون (به ازای این حجم) دورتر می‌شود؛ اسپرد خودش در قیمت ورود است.
+    if (tpDistance > 0 && settings.compensate) tpDistance += commission / contract;
+    return {
+      side: signal.side, bar: i, entry, lots, sl, slDistance,
+      tp: tpDistance > 0 ? entry + dir * tpDistance : 0,
+      tpDistance,
+    };
+  };
+
+  /** شبیه‌سازی از کندل from تا to با سرمایهٔ balance0. */
+  const simulate = (from, to, balance0) => {
+    let balance = balance0;
+    let peak = balance0;
+    let worst = 0;
+    let dead = false;
+    let calledAt = -1;
+    let open = null;
+    const trades = [];
+
+    const close = (exit, why, i) => {
+      const dir = open.side === 'buy' ? 1 : -1;
+      const fee = commission * open.lots;
+      const gross = (exit - open.entry) * dir * contract * open.lots - fee;
+      balance += gross;
+      if (balance > peak) peak = balance;
+      worst = Math.max(worst, peak > 0 ? ((peak - balance) / peak) * 100 : 100);
+      if (balance <= 0) { balance = 0; dead = true; }
+      if (why === 'call') { calledAt = i; dead = true; }
+      trades.push({ ...open, to: i, exit, why, gross, fee, day: dayOf(bars.time[i]) });
+      open = null;
+    };
+
+    for (let i = from + 1; i <= to; i++) {
+      const high = bars.high[i];
+      const low = bars.low[i];
+      const closePrice = bars.close[i];
+      const signal = signals[i];
+
+      // ۱) معاملهٔ باز: پایان بازه، کال مارجین، حد ضرر، حد سود، یا سیگنال مخالف (معکوس).
+      if (open) {
+        const dir = open.side === 'buy' ? 1 : -1;
+        // خرید با بید بسته می‌شود، فروش با اسک؛ پس در کندل، بدترین قیمت خرید پایین‌ترین بید و فروش بالاترین اسک است.
+        const hi = dir < 0 ? high + spread : high;
+        const lo = dir < 0 ? low + spread : low;
+        const fee = commission * open.lots;
+        const worstPrice = dir > 0 ? lo : hi;
+        const worstEquity = balance + (worstPrice - open.entry) * dir * contract * open.lots - fee;
+        let callPrice = 0;
+        if (worstEquity <= callLevel) callPrice = open.entry + (dir * (callLevel - balance + fee)) / (contract * open.lots);
+        const slHit = open.sl > 0 && (dir > 0 ? lo <= open.sl : hi >= open.sl);
+        const tpHit = open.tp > 0 && (dir > 0 ? hi >= open.tp : lo <= open.tp);
+        // اگر کال پیش از حد ضرر برسد، کال اول است؛ هم‌زمان با حد سود، محافظه‌کارانه کال اول است.
+        const callFirst = callPrice > 0 && (!slHit || (dir > 0 ? callPrice >= open.sl : callPrice <= open.sl));
+        if (session && settings.session.closeAtEnd && !inWindow(i)) {
+          close(bars.open[i], 'session', i);
+          continue;
+        }
+        if (callFirst) { close(callPrice, 'call', i); continue; }
+        if (slHit) { close(open.sl, 'sl', i); continue; }
+        if (tpHit) { close(open.tp, 'tp', i); continue; }
+        const equity = balance + (closePrice - open.entry) * dir * contract * open.lots - fee;
+        if (equity > peak) peak = equity;
+        worst = Math.max(worst, peak > 0 ? ((peak - equity) / peak) * 100 : 100);
+        // سیگنال مخالف با «معکوس» روشن: بستن با بسته‌شدن همین کندل، و بقیه‌اش همان ورود پایین.
+        const reverses = settings.reverse && signal && signal.side !== open.side && !dead && inWindow(i);
+        if (!reverses) continue;
+        close(dir > 0 ? closePrice : closePrice + spread, 'reverse', i);
+      }
+
+      // ۲) بی‌معامله (یا بعد از معکوس): سیگنال که در بازه باشد یک معامله می‌سازد. بسته‌شدن با حد ضرر، حد سود،
+      // کال یا پایان بازه در همین کندل، با «continue» بالا، معامله‌ای تازه در همان کندل نمی‌سازد.
+      if (dead || !signal || !inWindow(i)) continue;
+      open = openFor(i, signal, balance);
+    }
+    return { balance, worst, calledAt, trades, open };
+  };
+
+  // ---- شبیه‌سازی اصلی: بالانس پیوسته روی کل بازه ----
+  const main = simulate(0, n - 1, capital);
+
+  // ---- هر روز جدا از سرمایهٔ اولیه: چند روز کال مارجین می‌شویم ----
+  const days = [];
+  for (let i = 0; i < n; i++) {
+    if (i === 0 || dayOf(bars.time[i]) !== dayOf(bars.time[i - 1])) days.push({ first: i, last: i, day: dayOf(bars.time[i]) });
+    else days[days.length - 1].last = i;
+  }
+  const callDays = days.filter((d) => simulate(d.first, d.last, capital).calledAt >= 0).map((d) => d.day);
+
+  return {
+    balance: main.balance,
+    worst: main.worst,
+    calledAt: main.calledAt,
+    trades: main.trades,
+    open: main.open,
+    days,
+    callDays,
+  };
+}
+
+// ===== بک‌تست هشدارباکس: هر تغییر رنگ کندل یک معامله =====
+// کندل سفید شد: خرید؛ خاکستری شد: فروش. ورود با بسته‌شدن همان کندل. رنگ از اندیکاتور «هشدارباکس» (hboxMTF)
+// گرفته می‌شود، پس آن باید در لیست اندیکاتورهای میز باشد (با کد کامل، همان‌طور که هست).
+// حد ضرر: «کندل» (دقیقاً پشت همان کندل: کف برای خرید، سقف برای فروش)، «دستی» (پوینت) یا «بدون».
+// حد سود: «ضریب» از حد ضرر، «دستی» (پوینت) یا «بدون».
+
+defineIndicator({
+  id: 'hboxBacktest',
+  name: 'بک‌تست هشدارباکس',
+  shortName: 'HBT',
+  placement: 'overlay',
+  // هشدارباکس روی این تایم‌فریم‌ها می‌خواند؛ همان‌ها باید اینجا هم باشند تا ta.custom کار کند.
+  timeframes: ['1m', '3m', '5m', '30m'],
+  inputs: {
+    InpCapital: { default: 1000, kind: 'number', min: 1, label: 'سرمایهٔ اولیه (دلار)' },
+    InpLotEvery: { default: 100, kind: 'number', min: 1, label: 'حجم: هر چند دلار بالانس' },
+    InpLotAmount: { default: 0.01, kind: 'number', min: 0.01, step: 0.01, label: 'حجم: به ازای آن مقدار، چند لات' },
+    InpContract: { default: 100, kind: 'number', min: 1, label: 'اندازهٔ قرارداد (طلا ۱۰۰ اونس)' },
+    InpLeverage: { default: 100, kind: 'int', min: 1, max: 1000, label: 'اهرم' },
+    InpSpread: { default: 0, kind: 'number', min: 0, label: 'اسپرد (پوینت؛ طلا: ۱۰ = ۰٫۱ دلار)' },
+    InpCommission: { default: 0, kind: 'number', min: 0, label: 'کمیسیون به ازای هر لات (دلار)' },
+    InpCompensate: { default: false, label: 'جبران اسپرد و کمیسیون در حد سود' },
+    InpCallPercent: { default: 50, kind: 'number', min: 0, max: 100, label: 'کال مارجین: ٪ ضرر از سرمایهٔ اولیه' },
+    InpReverse: { default: true, label: 'سیگنال مخالف، معامله را ببندد و معکوس باز کند' },
+    InpSessionOn: { default: false, label: 'محدود کردن ساعت معامله' },
+    InpStartHour: { default: 0, kind: 'int', min: 0, max: 23, label: 'شروع معامله: ساعت' },
+    InpStartMinute: { default: 0, kind: 'int', min: 0, max: 59, label: 'شروع معامله: دقیقه' },
+    InpEndHour: { default: 23, kind: 'int', min: 0, max: 23, label: 'پایان معامله: ساعت' },
+    InpEndMinute: { default: 59, kind: 'int', min: 0, max: 59, label: 'پایان معامله: دقیقه' },
+    InpCloseAtEnd: { default: true, label: 'بستن معامله باز در پایان بازه' },
+    InpHboxSmoother: { default: 5, kind: 'int', min: 1, max: 200, label: 'هشدارباکس: Smoother' },
+    InpStop: {
+      default: 'candle',
+      options: [
+        { value: 'candle', label: 'پشت همان کندل' },
+        { value: 'manual', label: 'دستی (پوینت)' },
+        { value: 'off', label: 'بدون حد ضرر' },
+      ],
+      label: 'حد ضرر',
+    },
+    InpSlPoints: { default: 200, kind: 'number', min: 0, label: 'حد ضرر دستی (پوینت؛ طلا: ۲۰۰ = ۲ دلار)' },
+    InpTarget: {
+      default: 'ratio',
+      options: [
+        { value: 'ratio', label: 'ضریبی از حد ضرر' },
+        { value: 'manual', label: 'دستی (پوینت)' },
+        { value: 'off', label: 'بدون حد سود' },
+      ],
+      label: 'حد سود',
+    },
+    InpTpRatio: { default: 2, kind: 'number', min: 0, label: 'ضریب حد سود (× حد ضرر)' },
+    InpTpPoints: { default: 400, kind: 'number', min: 0, label: 'حد سود دستی (پوینت؛ طلا: ۴۰۰ = ۴ دلار)' },
+    InpShowStops: { default: true, label: 'خط حد ضرر (قرمز) و حد سود (سبز)' },
+    InpShowTrades: { default: true, label: 'خط معامله‌ها' },
+    InpShowStats: { default: true, label: 'جدول آمار' },
+    InpWonColor: { default: '#26a69a', kind: 'color', label: 'رنگ معاملهٔ سودده' },
+    InpLostColor: { default: '#ef5350', kind: 'color', label: 'رنگ معاملهٔ ضررده' },
+    InpCallColor: { default: '#ffb300', kind: 'color', label: 'رنگ کال مارجین' },
+  },
+  plots: [
+    { key: 'buy', title: 'خرید', kind: 'markers', shape: 'triangleUp', position: 'belowBar', color: '#26a69a' },
+    { key: 'sell', title: 'فروش', kind: 'markers', shape: 'triangleDown', position: 'aboveBar', color: '#ef5350' },
+  ],
+  // The moments an alert can be set on: a buy, a sell (the flags above, not drawn).
+  alertConditions: [
+    { key: 'buyFlag', title: 'خرید', message: 'سیگنال خرید' },
+    { key: 'sellFlag', title: 'فروش', message: 'سیگنال فروش' },
+  ],
+
+  calculate({ bars, inputs, ta, chart }) {
+    const n = bars.length;
+    const buy = new Array(n).fill(null);
+    const sell = new Array(n).fill(null);
+    // 1 on the bars with an entry: what an alert can be set on (`alertConditions`).
+    const buyFlag = new Array(n).fill(0);
+    const sellFlag = new Array(n).fill(0);
+    const drawings = [];
+    if (n < 2) return { buy, sell, buyFlag, sellFlag, drawings };
+
+    // رنگ کندل از هشدارباکس: 1 سفید، -1 خاکستری، 0 نامعلوم.
+    const hbox = ta.custom('hboxMTF', { InpSmoother: inputs.InpHboxSmoother, InpShowBox: false, InpShowShapes: false, InpColorCandles: true });
+    const rising = hbox.lines.rising;
+    const falling = hbox.lines.falling;
+    const colour = (i) => (rising[i] != null ? 1 : falling[i] != null ? -1 : 0);
+
+    const point = chart.point > 0 ? chart.point : 0;
+    // سیگنال: هر تغییر رنگ، در کندلی که رنگ تازه‌اش بسته شده. کندل‌های اول، تا هموار شدن هشدارباکس، کنار.
+    const signals = new Array(n).fill(null);
+    for (let i = Math.max(1, 2 * Math.max(1, inputs.InpHboxSmoother)); i < n; i++) {
+      const now = colour(i);
+      if (now === 0 || now === colour(i - 1)) continue;
+      signals[i] = {
+        side: now > 0 ? 'buy' : 'sell',
+        sl: inputs.InpStop === 'candle' ? (now > 0 ? bars.low[i] : bars.high[i]) : 0,
+        slDistance: inputs.InpStop === 'manual' ? inputs.InpSlPoints * point : 0,
+        rr: inputs.InpTarget === 'ratio' ? inputs.InpTpRatio : 0,
+        tpDistance: inputs.InpTarget === 'manual' ? inputs.InpTpPoints * point : 0,
+      };
+    }
+
+    const result = backtest(bars, signals, {
+      capital: inputs.InpCapital,
+      lotEvery: inputs.InpLotEvery,
+      lotAmount: inputs.InpLotAmount,
+      contract: inputs.InpContract,
+      leverage: inputs.InpLeverage,
+      point,
+      spreadPoints: inputs.InpSpread,
+      commission: inputs.InpCommission,
+      compensate: inputs.InpCompensate,
+      callPercent: inputs.InpCallPercent,
+      reverse: inputs.InpReverse,
+      session: {
+        on: inputs.InpSessionOn,
+        start: count(inputs.InpStartHour, 23) * 60 + count(inputs.InpStartMinute, 59),
+        end: count(inputs.InpEndHour, 23) * 60 + count(inputs.InpEndMinute, 59),
+        closeAtEnd: inputs.InpCloseAtEnd,
+      },
+    });
+
+    const all = result.open ? [...result.trades, { ...result.open, to: n - 1, exit: bars.close[n - 1], why: 'open', gross: 0 }] : result.trades;
+    for (const t of all) (t.side === 'buy' ? buy : sell)[t.bar] = t.entry;
+
+    const line = (from, to, value, color, width, lineStyle) => ({ kind: 'line', from: { time: bars.time[from], value }, to: { time: bars.time[to], value }, color, width, lineStyle });
+    for (const t of all) {
+      const won = t.gross >= 0;
+      const color = t.why === 'call' ? inputs.InpCallColor : won ? inputs.InpWonColor : inputs.InpLostColor;
+      if (inputs.InpShowTrades) {
+        drawings.push({ kind: 'line', from: { time: bars.time[t.bar], value: t.entry }, to: { time: bars.time[t.to], value: t.exit }, color, width: 2, lineStyle: t.why === 'open' ? 'dotted' : 'dashed' });
+      }
+      if (inputs.InpShowStops) {
+        if (t.sl > 0) drawings.push(line(t.bar, t.to, t.sl, inputs.InpLostColor, 1, 'solid'));
+        if (t.tp > 0) drawings.push(line(t.bar, t.to, t.tp, inputs.InpWonColor, 1, 'solid'));
+      }
+    }
+    if (result.calledAt >= 0) {
+      const at = result.calledAt;
+      drawings.push({ kind: 'label', at: { time: bars.time[at], value: bars.low[at] }, text: 'کال مارجین', position: 'below', style: 'text', color: inputs.InpCallColor, textColor: inputs.InpCallColor, size: 11, align: 'center', bold: true, italic: false });
+    }
+
+    if (inputs.InpShowStats) {
+      const closed = result.trades;
+      const wins = closed.filter((t) => t.gross >= 0).length;
+      const net = closed.reduce((sum, t) => sum + t.gross, 0);
+      const callDays = result.callDays.length;
+      const cells = [];
+      let row = 0;
+      const pair = (name, value, color) => {
+        cells.push({ column: 0, row, text: name, align: 'right', size: 9 });
+        cells.push({ column: 1, row, text: value, align: 'left', textColor: color, bold: true, size: 9 });
+        row++;
+      };
+      cells.push({ column: 0, row, text: 'بک‌تست هشدارباکس', columnSpan: 2, align: 'center', bold: true, size: 9, textColor: '#e6e9ee' });
+      row++;
+      pair('سرمایه', money(inputs.InpCapital));
+      pair('موجودی پایان', money(result.balance));
+      pair('معامله‌ها', `${closed.length} (سودده ${wins})`);
+      pair('خالص', signed(net), net >= 0 ? inputs.InpWonColor : inputs.InpLostColor);
+      pair('بازده', percent((net / Math.max(1, inputs.InpCapital)) * 100));
+      pair('افت', percent(result.worst));
+      pair('وضعیت حساب', result.calledAt >= 0 ? `کال شد ${dayDate(dayOf(bars.time[result.calledAt]))} ${clockOf(bars.time[result.calledAt])}` : 'سالم', result.calledAt >= 0 ? inputs.InpCallColor : inputs.InpWonColor);
+      pair('روز کال از سرمایهٔ اولیه', `${callDays} از ${result.days.length}`, callDays > 0 ? inputs.InpCallColor : undefined);
+      drawings.push({ kind: 'table', position: 'top-right', columns: 2, rows: row, cells, background: '#0f1217e6', frameColor: '#2a303a', borderColor: '#2a303a' });
+    }
+
+    return { buy, sell, buyFlag, sellFlag, drawings };
+  },
+});

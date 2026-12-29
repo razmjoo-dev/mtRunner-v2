@@ -1,0 +1,104 @@
+name: Build release APK
+
+on:
+  push:
+    # Only a change to the app builds the APK. Indicator sources, docs, tests and README
+    # pushes do not: a push that also touches app code still builds.
+    paths-ignore:
+      - 'trade-ui/docs/**'
+      - 'trade-ui/test/**'
+      - '**/*.md'
+  workflow_dispatch:
+
+# One build per branch at a time: a new push drops the one still running.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Release APK, signed
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 17 }
+
+      # The pinned Gradle, fetched with retries and a mirror and checked against its SHA-256; the
+      # wrapper finds it on the disk and goes on with the same checksum check.
+      - name: Get Gradle, with retries
+        run: bash .github/scripts/prepare-gradle.sh
+
+      # A key of your own, kept in the repository's secrets, wins; without one the public release key
+      # committed in signing/ signs the APK (see signing/README.md).
+      - name: Sign with your own key when its secrets are set
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEYSTORE_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64}" ]; then
+            echo "No RELEASE_KEYSTORE_BASE64 secret: the public key in signing/ signs this build."
+            exit 0
+          fi
+          printf '%s' "${KEYSTORE_BASE64}" | base64 --decode > "${RUNNER_TEMP}/release.p12"
+          {
+            echo "LUDASHI_KEYSTORE_PATH=${RUNNER_TEMP}/release.p12"
+            echo "LUDASHI_STORE_PASSWORD=${KEYSTORE_PASSWORD}"
+          } >> "${GITHUB_ENV}"
+          if [ -n "${KEYSTORE_ALIAS}" ]; then
+            echo "LUDASHI_KEY_ALIAS=${KEYSTORE_ALIAS}" >> "${GITHUB_ENV}"
+          fi
+          echo "The APK is signed with the key from the repository's secrets."
+
+      # A signed release APK, built with the key chosen above. Lint is left to the developer's machine
+      # (`./gradlew :app:lintRelease`): a warning there must not keep a signed APK from being built.
+      - name: Tests of the trade UI, then the release APK
+        run: |
+          set -o pipefail
+          chmod +x gradlew
+          if ! ./gradlew :app:testDebugUnitTest --tests 'com.winlator.cmod.mt5.*' :app:assembleRelease \
+                -x lintVitalRelease --no-daemon 2>&1 | tee gradle.log; then
+            # What broke, in the run's annotations too: the step's own log is not readable everywhere.
+            grep -aE "FAILURE:|What went wrong|Caused by|error:|Could not|Execution failed" -A 4 gradle.log |
+              head -40 | while IFS= read -r line; do [ -n "${line}" ] && echo "::error::${line}"; done
+            exit 1
+          fi
+
+      - name: Name the APK after the app and check its signature
+        run: |
+          set -euo pipefail
+          apk="$(ls app/build/outputs/apk/release/*.apk | head -1)"
+          version="$(sed -n 's/.*versionName "\(.*\)".*/\1/p' app/build.gradle)"
+          named="app/build/outputs/apk/release/mt5-runner-${version}-release.apk"
+          cp "${apk}" "${named}"
+          echo "APK=${named}" >> "${GITHUB_ENV}"
+
+          apksigner="$(ls -d "${ANDROID_HOME}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)"
+          if [ -x "${apksigner}" ]; then
+            "${apksigner}" verify --verbose --print-certs "${named}" | tee apksigner.txt
+          else
+            echo "::warning::apksigner was not found; the APK is signed, but the signature was not checked here."
+          fi
+
+          {
+            echo "### APK امضاشده"
+            echo
+            echo '```'
+            grep -E "^(Verified using|Signer #1 certificate DN|Signer #1 certificate SHA-256)" apksigner.txt 2>/dev/null || true
+            echo '```'
+            echo
+            echo "فایل: \`$(basename "${named}")\` — کلید عمومی پروژه در \`signing/README.md\`."
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mt5-runner-release
+          path: app/build/outputs/apk/release/mt5-runner-*-release.apk
+          if-no-files-found: error
+          compression-level: 0
