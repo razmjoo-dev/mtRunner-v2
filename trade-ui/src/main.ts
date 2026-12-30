@@ -338,6 +338,7 @@ function adopt(widget: ChartWidget): void {
   library.charts.add(chart);
   executions.set(widget, 'live');
   chart.connectExecution(new Mt5Execution(market, (error) => toast(explainTrade(error), true)));
+  if (market.offline) syncExecution(widget);
   // A replay switches the chart to the demo account, and the end of it back to MetaTrader.
   chart.on('replayState', () => syncExecution(widget));
   chart.on('executionError', () => {});
@@ -420,7 +421,9 @@ const save = () => {
   if (keeping && grid) localStorage.setItem(VIEW, grid.getLayoutContent());
 };
 /** The view is kept a moment after the last change: one write, not one per change. */
-setInterval(() => void markTrades(), 20_000);
+// Asked once a minute, not on every change of the chart: each request waits in the expert advisor behind the bars.
+setTimeout(() => void markTrades(), 8_000);
+setInterval(() => void markTrades(), 60_000);
 const keepView = (): void => {
   clearTimeout(saving);
   saving = window.setTimeout(save, 800);
@@ -451,6 +454,8 @@ const lineColor = (by: 'stop' | 'target' | 'manual'): string => (by === 'stop' ?
 async function markTrades(): Promise<void> {
   // The history is asked for at most every few seconds, and not again while it is on its way.
   if (tradesBusy || !keeping || charts.size === 0 || Date.now() - tradesAt < 5000) return;
+  // While an older page of bars is on its way, nothing else is asked of MetaTrader: the chart keeps its place.
+  if ([...charts.keys()].some((widget) => widget.getChart().isLoadingHistory())) return;
   tradesBusy = true;
   tradesAt = Date.now();
   try {
@@ -496,10 +501,26 @@ async function markTrades(): Promise<void> {
   }
 }
 
+/** Offline the demo account has no live price: each chart's last saved close is its mark, unless a replay gives the prices. */
+const offlineMark = new Map<ChartWidget, string>();
+async function offlineMarks(): Promise<void> {
+  for (const widget of charts.keys()) {
+    if (executions.get(widget) !== 'demo' || widget.getChart().isReplayActive() || !demo) continue;
+    const symbol = widget.getSymbol();
+    const frame = widget.getTimeframe() as TimeFrame;
+    const [last] = await archive.bars(symbol, frame, 1);
+    if (!last) continue;
+    const key = `${last.time}|${last.close}`;
+    if (offlineMark.get(widget) === key) continue;
+    offlineMark.set(widget, key);
+    demo.setMarkPrice(last.close, last.time, symbol);
+  }
+}
+
 /** What a chart shows changed: MetaTrader is told what to send, and the view is kept. */
 function changed(): void {
   if (!keeping) return;
-  void markTrades();
+  if (market.offline) void offlineMarks();
   market.setShown([...charts.keys()].map((widget) => ({ symbol: widget.getSymbol(), reads: library.reads(widget.getChart()) })));
   for (const widget of charts.keys()) worthOf(widget);
   for (const symbol of new Set([...charts.keys()].map((widget) => widget.getSymbol()))) void market.spec(symbol).then(refresh, () => {});
@@ -563,7 +584,8 @@ function newDemo(settings: DemoSettings): DemoAccount {
 /** A chart trades on the demo account while it replays, and on MetaTrader otherwise. One chart at a time has the demo account. */
 function syncExecution(widget: ChartWidget): void {
   const chart = widget.getChart();
-  const want: 'live' | 'demo' = chart.isReplayActive() ? 'demo' : 'live';
+  // Offline there is no MetaTrader: the charts trade on the demo account, as a replay does.
+  const want: 'live' | 'demo' = market.offline || chart.isReplayActive() ? 'demo' : 'live';
   if (executions.get(widget) === want) return;
   if (want === 'demo' && [...executions].some(([other, mode]) => other !== widget && mode === 'demo')) {
     toast('حساب دمو فقط روی یک نمودار بازپخش می‌شود؛ این نمودار روی متاتریدر می‌ماند.', true);
