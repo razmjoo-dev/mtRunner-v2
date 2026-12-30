@@ -14,6 +14,8 @@ export interface McpDeps {
   timeframes(): readonly string[];
   /** The guide for writing an indicator (WRITING-INDICATORS.md). */
   indicatorDocs(): string;
+  /** Opens the indicator editor with the code, for the user to review and run. Runs nothing itself. */
+  draftIndicator(code: string): void;
 }
 
 export interface McpTool {
@@ -47,6 +49,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
   { name: 'drawing_clear', description: 'Remove every drawing on the chart.', readOnly: false, properties: NONE, required: [] },
   // indicators
   { name: 'indicator_catalog', description: 'Every indicator that can be added: its id, name and inputs with their defaults. Custom ones (for example hboxMTF) are in it too.', readOnly: true, properties: NONE, required: [] },
+  { name: 'indicator_draft', description: 'Open the indicator editor on the phone with this JavaScript code, as a draft. It is not run or saved: the user reviews it and taps «ذخیره و اجرا» to put it on the chart. Follow indicator_docs when writing it.', readOnly: false, properties: { code: PROP('string', 'The complete indicator source, with one defineIndicator(...) call') }, required: ['code'] },
   { name: 'indicator_add', description: 'Add an indicator to the chart by its id, with optional inputs. Returns its instance id.', readOnly: false, properties: { id: PROP('string', 'The indicator id from indicator_catalog'), params: PROP('string', 'JSON object of inputs (optional)') }, required: ['id'] },
   { name: 'indicator_remove', description: 'Remove an indicator from the chart.', readOnly: false, properties: { instanceId: PROP('string', 'The instance id from chart_state') }, required: ['instanceId'] },
   { name: 'indicator_output', description: 'The last values of an indicator on the chart: each line, for the last N candles.', readOnly: true, properties: { instanceId: PROP('string', 'The instance id from chart_state'), last: PROP('number', 'How many candles from the end, 1 to 500 (default 50)') }, required: ['instanceId'] },
@@ -115,6 +118,12 @@ function json<T>(args: Args, key: string): T {
 export function runTool(name: string, args: Args, deps: McpDeps): unknown {
   // Drawings, indicators and alerts are the chart's own: the docs need no chart.
   if (name === 'indicator_docs') return deps.indicatorDocs();
+  if (name === 'indicator_draft') {
+    const code = text(args, 'code');
+    if (!code.trim()) throw new Error('code is empty');
+    deps.draftIndicator(code);
+    return { status: 'opened', note: 'The user must review the code on the phone and tap «ذخیره و اجرا» to run it.' };
+  }
   const widget = chart(deps);
   const c = widget.getChart() as any;
   switch (name) {

@@ -40,7 +40,8 @@ const widget = {
   setSymbol: async (s) => calls.push(['setSymbol', s]),
   setTimeframe: async (t) => calls.push(['setTimeframe', t]),
 };
-const deps = { active: () => widget, symbols: () => ['XAUUSD', 'EURUSD'], timeframes: () => ['1m', '5m', '1h'], indicatorDocs: () => '# docs' };
+const deps = { active: () => widget, symbols: () => ['XAUUSD', 'EURUSD'], timeframes: () => ['1m', '5m', '1h'], indicatorDocs: () => '# docs', draftIndicator: (code) => drafts.push(code) };
+const drafts = [];
 
 assert.deepEqual(runTool('chart_state', {}, deps), { symbol: 'XAUUSD', timeframe: '5m', visibleRange: { from: 1, to: 2 }, candles: 300, indicators: [{ instanceId: 'box-1', id: 'hboxMTF', name: 'Hoshdar Box MTF', params: { InpM5Alert: false } }] });
 assert.equal(runTool('list_alerts', {}, deps)[0].message, 'M5: hi');
@@ -88,4 +89,7 @@ assert.equal(coerce('ساعت'), 'ساعت');
 const names = mcpToolList().map((t) => t.name);
 assert.ok(!names.some((n) => /order|trade|buy|sell|close|position/.test(n)), `no trading tool: ${names}`);
 assert.ok(mcpToolList().every((t) => t.inputSchema.type === 'object' && typeof t.annotations.readOnlyHint === 'boolean'));
+assert.deepEqual(runTool('indicator_draft', { code: 'defineIndicator({})' }, deps).status, 'opened');
+assert.deepEqual(drafts, ['defineIndicator({})']);
+assert.throws(() => runTool('indicator_draft', { code: '  ' }, deps));
 console.log('mcp: all right');

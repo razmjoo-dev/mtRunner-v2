@@ -33,7 +33,12 @@ export function openIndicatorsSheet(library: Library): void {
   draw();
 }
 
-function openEditor(library: Library, id: string): void {
+/** A draft from the assistant: opens the editor with its code. Nothing runs until the user taps «ذخیره و اجرا». */
+export function openDraftEditor(library: Library, code: string): void {
+  openEditor(library, `js:${crypto.randomUUID()}`, code);
+}
+
+function openEditor(library: Library, id: string, initial?: string): void {
   const script = library.get(id);
   const output = h('div', { class: 'console', dir: 'ltr' });
   const host = h('div', { class: 'code', dir: 'ltr' });
@@ -53,7 +58,7 @@ function openEditor(library: Library, id: string): void {
     }
     view.destroy();
   }, true);
-  const view = new EditorView({ doc: saved, extensions: [basicSetup, javascript(), oneDark], parent: host });
+  const view = new EditorView({ doc: initial ?? saved, extensions: [basicSetup, javascript(), oneDark], parent: host });
   let ran = false;
   library.watch(id, {
     onLog: (level, text) => log(text, level === 'info' ? '' : level),

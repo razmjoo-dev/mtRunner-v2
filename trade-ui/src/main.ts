@@ -9,7 +9,7 @@ import * as archive from './archive';
 import { openArchive } from './archiveSheet';
 import { FreeCrosshair, scrollToLive } from './crosshair';
 import { closeTopSheet, confirmSheet, h, ltr, money, openSheet, put, readNumber, toast, tone } from './dom';
-import { openIndicatorsSheet } from './editor';
+import { openDraftEditor, openIndicatorsSheet } from './editor';
 import { marksOnly, Mt5Execution } from './execution';
 import { icon } from './icons';
 import { savePicture, type PictureOptions } from './picture';
@@ -665,7 +665,7 @@ native.mcpTools(JSON.stringify(mcpToolList()));
 window.tcMcp = (reqId, name, argsJson) => {
   let out: { ok: boolean; result?: unknown; error?: string };
   try {
-    const result = runTool(name, JSON.parse(argsJson || '{}') as Record<string, unknown>, { active, symbols: () => market.symbolNames(), timeframes: () => CHART_TIMEFRAMES, indicatorDocs: () => indicatorDocs });
+    const result = runTool(name, JSON.parse(argsJson || '{}') as Record<string, unknown>, { active, symbols: () => market.symbolNames(), timeframes: () => CHART_TIMEFRAMES, indicatorDocs: () => indicatorDocs, draftIndicator: (code) => openDraftEditor(library, code) });
     out = { ok: true, result };
   } catch (error) {
     out = { ok: false, error: error instanceof Error ? error.message : String(error) };
