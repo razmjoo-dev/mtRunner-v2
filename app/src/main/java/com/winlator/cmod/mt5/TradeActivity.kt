@@ -54,6 +54,12 @@ class TradeActivity : AppCompatActivity(), HiddenTerminal.Listener {
             }
         }
         web.addJavascriptInterface(Bridge(), "Mt5Native")
+        // The assistant's MCP server runs while this screen is open: each tool runs on the page, and its answer comes back.
+        McpServer.start(this) { reqId, name, args ->
+            runOnUiThread {
+                if (!isDestroyed) web.evaluateJavascript("window.tcMcp && window.tcMcp(${JSONObject.quote(reqId)}, ${JSONObject.quote(name)}, ${JSONObject.quote(args)})", null)
+            }
+        }
         setContentView(web, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = web.evaluateJavascript("window.__back ? window.__back() : false") { closed ->
@@ -80,6 +86,7 @@ class TradeActivity : AppCompatActivity(), HiddenTerminal.Listener {
 
     override fun onDestroy() {
         if (HiddenTerminal.listener === this) HiddenTerminal.listener = null
+        McpServer.stop()
         (web.parent as? ViewGroup)?.removeView(web)
         web.destroy()
         super.onDestroy()
@@ -123,6 +130,9 @@ class TradeActivity : AppCompatActivity(), HiddenTerminal.Listener {
         @JavascriptInterface fun openPrograms() = runOnUiThread { finish() }
         @JavascriptInterface fun saveImage(name: String, base64: String): String = Pictures.save(this@TradeActivity, name, base64)
         @JavascriptInterface fun alert(title: String, text: String) = alertNotification(title, text)
+        @JavascriptInterface fun mcpDone(reqId: String, json: String) = McpServer.complete(reqId, json)
+        @JavascriptInterface fun mcpTools(json: String) = McpServer.setTools(json)
+        @JavascriptInterface fun mcpInfo(): String = McpServer.info(this@TradeActivity)
     }
 
     /** Serves the page from the app and MetaTrader's answers from its folder; nothing else is reachable. */

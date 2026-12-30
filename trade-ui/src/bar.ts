@@ -44,6 +44,8 @@ export interface BarActions {
   changed(): void;
   /** The demo account of the replay: its settings, its state, and its reset. */
   demo(): void;
+  /** The assistant's connection to the chart (MCP): its address and token. */
+  assistant(): void;
 }
 
 /** The bar over the chart: one row that scrolls sideways, in a drawer with its handle under it. */
@@ -105,6 +107,7 @@ export class TopBar {
       part('replay', 'بازپخش', 'toolbar.replay'),
       tool('camera', 'عکس', () => this.actions.picture()),
       tool('wallet', 'حساب دمو', () => this.actions.demo()),
+      tool('code', 'دستیار', () => this.actions.assistant()),
       tool('settings', 'تنظیمات', () => this.settingsSheet()),
       gap(),
       this.status,

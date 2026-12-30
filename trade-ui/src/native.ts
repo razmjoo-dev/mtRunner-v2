@@ -13,11 +13,19 @@ interface Mt5Native {
   saveImage(name: string, base64: string): string;
   /** Puts an alert on the phone's notification bar. */
   alert(title: string, text: string): void;
+  /** Answers a chart tool call of the MCP server (`reqId` from the app): the result as JSON. */
+  mcpDone(reqId: string, json: string): void;
+  /** The tools the MCP server lists, as JSON (sent once, at start). */
+  mcpTools(json: string): void;
+  /** The MCP server on the phone: its address and its token, as JSON `{"url","token"}`. */
+  mcpInfo(): string;
 }
 
 declare global {
   interface Window {
     Mt5Native?: Mt5Native;
+    /** Called by the app for a chart tool of the MCP server: its answer goes back by `mcpDone`. */
+    tcMcp?: (reqId: string, name: string, argsJson: string) => void;
     /** Called by the app: an answer is ready, a new live.json, or the app's own state. */
     __mt5?: (kind: 'res' | 'live' | 'state', payload: string) => void;
   }
@@ -89,6 +97,15 @@ export const native = {
   saveImage: (name: string, base64: string): string => window.Mt5Native?.saveImage(name, base64) ?? '',
   /** An alert of a chart, on the phone's notification bar (the app's own side; nothing when the page runs in a browser). */
   alert: (title: string, text: string): void => window.Mt5Native?.alert(title, text),
+  mcpDone: (reqId: string, json: string): void => window.Mt5Native?.mcpDone(reqId, json),
+  mcpTools: (json: string): void => window.Mt5Native?.mcpTools(json),
+  mcpInfo: (): { url: string; token: string } | null => {
+    try {
+      return JSON.parse(window.Mt5Native?.mcpInfo() ?? 'null');
+    } catch {
+      return null;
+    }
+  },
 
   /** Asks the expert advisor; rejects with a `BridgeError` when it refuses or does not answer. */
   async request<T>(fields: Fields, timeoutMs = 20_000): Promise<T> {

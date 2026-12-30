@@ -293,6 +293,11 @@ export class Market {
     return answer.bars.map((bar) => this.toBar(name, bar));
   }
 
+  /** The symbols the app knows, by name (the ones loaded so far). */
+  symbolNames(): string[] {
+    return this.symbols.map((row) => row.name);
+  }
+
   async loadSymbols(): Promise<SymbolRow[]> {
     if (this.offline) return (this.symbols = await archive.symbols());
     const answer = await native.request<{ symbols: [string, string, string, number][] }>({ op: 'symbols' }, 45_000);

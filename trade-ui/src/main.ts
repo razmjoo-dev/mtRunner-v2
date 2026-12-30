@@ -20,6 +20,7 @@ import { native } from './native';
 import { trades, type Trade } from './history';
 import { TradePanel } from './panel';
 import { explain, explainTrade } from './words';
+import { mcpToolList, runTool } from './mcp';
 import { DemoAccount, DemoVenue, loadDemoSettings, saveDemoSettings, type DemoSettings } from './demo';
 import { liveVenue, type Venue } from './venue';
 
@@ -64,6 +65,7 @@ const bar = new TopBar(
     data: () => openArchive(market),
     changed: () => changed(),
     demo: () => demoSheet(),
+    assistant: () => assistantSheet(),
   },
   look.bar,
   (open) => {
@@ -656,6 +658,40 @@ function resetDemo(settings: DemoSettings): void {
 }
 
 /** The demo account: its settings (capital, leverage, margin call, commission, spread), its state, reset and history. */
+native.mcpTools(JSON.stringify(mcpToolList()));
+
+/** The MCP server on the phone calls this for each tool: the chart runs it and the answer goes back to the app. */
+window.tcMcp = (reqId, name, argsJson) => {
+  let out: { ok: boolean; result?: unknown; error?: string };
+  try {
+    const result = runTool(name, JSON.parse(argsJson || '{}') as Record<string, unknown>, { active, symbols: () => market.symbolNames(), timeframes: () => CHART_TIMEFRAMES });
+    out = { ok: true, result };
+  } catch (error) {
+    out = { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+  native.mcpDone(reqId, JSON.stringify(out));
+};
+
+/** The assistant's connection: the address and the token the assistant needs (MCP over the phone's loopback). */
+function assistantSheet(): void {
+  const info = native.mcpInfo();
+  const sheet = openSheet('دستیار (MCP)', () => {});
+  if (!info) {
+    put(sheet.body, h('p', { class: 'note bad' }, 'سرور دستیار روی این گوشی روشن نیست؛ صفحهٔ نمودار را باز نگه دارید.'));
+    return;
+  }
+  const copy = (value: string) => () => void navigator.clipboard?.writeText(value).then(() => toast('کپی شد'), () => toast('کپی نشد', true));
+  put(
+    sheet.body,
+    h('p', {}, 'این دو مقدار را در نانوموز (Connections، MCP servers) وارد کنید: آدرس را به‌عنوان URL و توکن را به‌عنوان هدر Authorization با مقدار Bearer.'),
+    h('p', { dir: 'ltr' }, h('code', {}, info.url)),
+    h('button', { onclick: copy(info.url) }, 'کپی آدرس'),
+    h('p', { dir: 'ltr' }, h('code', {}, `Authorization: Bearer ${info.token}`)),
+    h('button', { onclick: copy(`Bearer ${info.token}`) }, 'کپی توکن'),
+    h('p', { class: 'note' }, 'تا وقتی این صفحه باز است، دستیار به نمودار دسترسی دارد. دستیار فقط نماد، تایم‌فریم و ورودی اندیکاتور را عوض می‌کند و هیچ معامله‌ای نمی‌فرستد.'),
+  );
+}
+
 function demoSheet(): void {
   const kept = loadDemoSettings();
   const account = demoAccount();
