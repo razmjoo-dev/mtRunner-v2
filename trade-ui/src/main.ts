@@ -518,6 +518,7 @@ function changed(): void {
   if (!keeping) return;
   void markTrades();
   if (market.offline) void offlineMarks();
+  if (market.offline) for (const symbol of new Set([...charts.keys()].map((widget) => widget.getSymbol()))) void archive.warm(symbol);
   market.setShown([...charts.keys()].map((widget) => ({ symbol: widget.getSymbol(), reads: library.reads(widget.getChart()) })));
   for (const widget of charts.keys()) worthOf(widget);
   for (const symbol of new Set([...charts.keys()].map((widget) => widget.getSymbol()))) void market.spec(symbol).then(refresh, () => {});

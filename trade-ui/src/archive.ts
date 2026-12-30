@@ -197,6 +197,14 @@ export async function spec(symbol: string): Promise<SymbolSpec | undefined> {
 }
 
 /** The bars of a saved series, as the chart asks for them: `count` before `before` (or the newest). */
+/** Reads every saved timeframe of a symbol into memory once, so switching between them does not wait for the disk. */
+const warmed = new Set<string>();
+export async function warm(symbol: string): Promise<void> {
+  if (warmed.has(symbol)) return;
+  warmed.add(symbol);
+  await Promise.all(SAVED_TIMEFRAMES.map((frame) => series(symbol, frame).catch(() => null)));
+}
+
 export async function bars(symbol: string, timeframe: TimeFrame, count: number, before?: number): Promise<OHLCBar[]> {
   const packed = await series(symbol, timeframe);
   if (!packed) return [];
