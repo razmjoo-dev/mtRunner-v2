@@ -55,7 +55,6 @@ android {
         }
     }
 
-    // Keep Winlator’s buildTypes
     buildTypes {
         debug {
             minifyEnabled false
