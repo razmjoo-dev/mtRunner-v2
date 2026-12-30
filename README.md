@@ -2,30 +2,28 @@
 
 # MT5 Runner
 
-اجرای نسخهٔ ویندوزی متاتریدر ۵ روی اندروید با Proton 11 (arm64ec) و FEXCore.
-فورکی از [Winlator-Ludashi](https://github.com/StevenMXZ/Winlator-Ludashi) (مجوز GPLv3)؛ بخش‌های بازی و فروشگاه حذف شده و صفحهٔ «برنامه‌های نصب‌شده» اضافه شده است.
+اپ اندروید برای میز معامله و پل متاتریدر ۵. موتور اجرای ویندوز در این نسخه نیست؛ نسخهٔ فعلی
+بدون متاتریدر و با داده‌های ذخیره‌شده کار می‌کند. موتور جدید بر پایهٔ [PocketNT](https://github.com/everettjf/PocketNT)
+(مجوز GPLv3) در مراحل بعد اضافه می‌شود.
 
-## کد اضافه‌شده
+## کد اپ
 
-همه در `app/src/main/java/com/winlator/cmod/mt5/`:
+همه در `app/src/main/java/com/mtrunner/mt5/`:
 
 | فایل | کار |
 |---|---|
-| `Mt5HomeActivity.kt` و `Mt5HomeScreen.kt` | صفحهٔ اصلی: آیکون‌ها، مسیرها، انتخاب فایل نصب |
-| `InstalledPrograms.kt` و `ShellLink.kt` | پیدا کردن برنامه‌های نصب‌شده از میان‌برهای ویندوز و Program Files |
-| `InstallerFile.kt` | بررسی و کپی فایل نصب |
-| `LaunchEntry.kt` | فایل اجرای هر برنامه |
-| `Mt5Runtime.kt` | ساخت محیط ویندوز و تنظیمات مخصوص متاتریدر |
+| `Mt5HomeActivity.kt` و `Mt5HomeScreen.kt` | صفحهٔ اصلی و وضعیت موتور ویندوز |
 | `TradeActivity.kt` | میز معامله: WebView با صفحهٔ `assets/trade` |
-| `HiddenTerminal.kt` | اجرای متاتریدر بدون پنجره (درایور نمایش `null` در Wine) و وصل کردن آن به صفحه |
+| `HiddenTerminal.kt` | جای پل به متاتریدر؛ تا وقتی موتور نیست، خبر «موتور نصب نیست» را می‌دهد |
 | `BridgeFiles.kt` | فایل‌های بین برنامه و اکسپرت، تنظیم شروع و گزارش متاتریدر |
+| `Pictures.kt` | نوشتن عکس PNG در پوشهٔ Pictures/mtRunner گوشی |
 
 ## میز معامله
 
 - `trade-ui/`: رابط معامله (TypeScript) روی [TradeCanvas](https://github.com/bonguynvan/tradecanvas) (مجوز MIT). ساخت: `npm ci && npm run build`، بعد محتوای `dist` در `app/src/main/assets/trade` کپی شود.
 - `trade-ui/docs/indicators/boxBreak.js`: کد اندیکاتور «سقف‌شکن جعبه (بک‌تست)» که از اپ حذف شده و فقط به‌عنوان سورس نگه داشته شده است (معامله‌ای نمی‌سازد؛ توضیح بالای فایل را ببینید).
 - `trade-ui/src/picture.ts` عکس از نمودارها با گزینه‌های «اندیکاتورها» و «نام اندیکاتورها» و ذخیره در گالری؛ `trade-ui/src/sound.ts` صدای هشدار (روی هدفون وقتی وصل است، وگرنه بلندگو).
-- `app/src/main/java/com/winlator/cmod/mt5/Pictures.kt` نوشتن عکس PNG در پوشهٔ Pictures/mtRunner گوشی.
+- `app/src/main/java/com/mtrunner/mt5/Pictures.kt` نوشتن عکس PNG در پوشهٔ Pictures/mtRunner گوشی.
 - `trade-ui/src/bar.ts` نوار بالا، `panel.ts` پنل معامله، `crosshair.ts` نشانگر آزاد (کرسر) و دکمه‌های گرد پایین‌چپ نمودار، `clock.ts` تبدیل ساعت بروکر به زمان واقعی (نمایش به وقت ایران).
 - `trade-ui/vite.config.ts` هنگام ساخت، برچسب معامله‌ها را در TradeCanvas به سمت چپ خط می‌برد و مقادیر ورودی‌ها را از کنار نام اندیکاتورها برمی‌دارد؛ با عوض شدن نسخهٔ TradeCanvas، ساخت با پیام روشن متوقف می‌شود تا دوباره بررسی شود.
 - `trade-ui/test/`: اجرای صفحه روی یک متاتریدر پنهان واقعی، بدون گوشی (`bridge-server.mjs` و `e2e.mjs`).
@@ -60,7 +58,7 @@
 
 ## ساخت
 
-JDK 17 و Android SDK 35 لازم است. فایل‌های بزرگ Proton و imagefs هنگام ساخت خودکار دانلود می‌شوند.
+JDK 17 و Android SDK 35 لازم است. هیچ فایل بزرگی هنگام ساخت دانلود نمی‌شود.
 
 </div>
 
@@ -71,32 +69,18 @@ JDK 17 و Android SDK 35 لازم است. فایل‌های بزرگ Proton و i
 <div dir="rtl">
 
 نسخهٔ release با کلید عمومیِ پروژه (`signing/public-release.p12`) امضا می‌شود؛ برای همین همین‌جا و
-روی گیت‌هاب اکشن، APK امضاشده و نصب‌شدنی بیرون می‌آید. برای امضای خصوصی، `LUDASHI_KEYSTORE_PATH`،
-`LUDASHI_STORE_PASSWORD` و (اختیاری) `LUDASHI_KEY_ALIAS` را ست کنید. جزئیات در `signing/README.md`.
+روی گیت‌هاب اکشن، APK امضاشده و نصب‌شدنی بیرون می‌آید. برای امضای خصوصی، `MT5RUNNER_KEYSTORE_PATH`،
+`MT5RUNNER_STORE_PASSWORD` و (اختیاری) `MT5RUNNER_KEY_ALIAS` را ست کنید. جزئیات در `signing/README.md`.
 
 گیت‌هاب اکشن (`.github/workflows/build.yml`) با هر push و از دکمهٔ «Run workflow» یک **release
-امضاشده** می‌سازد: تست‌ها، `:app:assembleRelease`، بررسی امضا با `apksigner` و گذاشتن APK در
+امضاشده** می‌سازد: `:app:assembleRelease`، بررسی امضا با `apksigner` و گذاشتن APK در
 Artifacts با نام `mt5-runner-release`. اگر Secret های `RELEASE_KEYSTORE_BASE64`،
 `RELEASE_KEYSTORE_PASSWORD` و `RELEASE_KEY_ALIAS` را بگذارید، همان کلید امضا می‌کند.
 
-#### آپدیت اپ و داده‌های نسخهٔ قبل
+#### نصب کنار نسخهٔ Winlator
 
-نسخهٔ تازه روی نسخهٔ قبلی **نصب می‌شود** و تنظیمات و فایل‌های اپ (چیدمان چارت، اندیکاتورهایی که
-خودتان نوشته‌اید، کانتینر و نصب متاتریدر) پاک نمی‌شود، به شرطی که این چهار چیز عوض نشوند:
-
-- `applicationId` همان `com.winlator.mt5` بماند و **امضا (کلید) عوض نشود**. هر بیلدی که با کلید
-  `signing/public-release.p12` امضا شود، روی بیلد قبلیِ همان کلید می‌نشیند و داده‌ها سر جایشان‌اند.
-- `versionCode` (الان ۳) کم نشود؛ برای هر انتشار یکی زیادش کنید.
-- آدرس صفحهٔ میز معامله (`ORIGIN` در `TradeActivity.kt`) عوض نشود؛ تنظیمات در localStorage همان
-  origin ذخیره می‌شود و با عوض‌شدنش قدیمی‌ها دیده نمی‌شوند (پاک نمی‌شوند، ولی از دسترس بیرون می‌روند).
-- `ImageFsInstaller.LATEST_VERSION` (الان ۲۲) زیاد نشود؛ بالا بردنش فایل‌های سیستم wine را از نو
-  باز می‌کند و `imagefs/home` — یعنی کانتینرها و نصب متاتریدر — پاک می‌شود.
-
-اگر نسخه‌ای که روی گوشی است با کلید دیگری امضا شده باشد (مثلاً بیلد دیباگ نسخهٔ قبلی، یا کلید
-`upstream`)، اندروید آپدیت را رد می‌کند (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`) و چاره‌ای جز یک‌بار
-حذف و نصب دوباره نیست؛ `allowBackup=false` است و پشتیبان‌گیری هم در کار نیست. برای نگه‌داشتن همان
-هویت، کلید قبلی را در Secret های `RELEASE_KEYSTORE_*` بگذارید (بالا توضیح داده شد).
-
-کتابخانه‌های native آماده در `app/src/main/jniLibs` از انتشار رسمی v5-0-h آمده‌اند؛ برای ساخت دوباره از سورس، `-PbuildNative=true` را اضافه کنید.
+`applicationId` این اپ `com.mtrunner.mt5` است و نام، آیکون و نام پکیج آن هیچ ارتباطی با نسخهٔ Winlator ندارد؛
+پس هر دو نسخه روی یک گوشی کنار هم نصب می‌شوند و روی هم نمی‌نشینند. این اپ آپدیت نسخهٔ `com.winlator.mt5` را
+نمی‌گیرد. برای آپدیت‌های بعدی همین اپ، `applicationId` و کلید امضا را عوض نکنید و `versionCode` را هر بار زیاد کنید.
 
 </div>

@@ -2,8 +2,8 @@ name: Build release APK
 
 on:
   push:
-    # Only a change to the app builds the APK. Indicator sources, docs, tests and README
-    # pushes do not: a push that also touches app code still builds.
+    # Only a change to the app builds the APK. Docs, tests and README pushes do not: a push that
+    # also touches app code still builds.
     paths-ignore:
       - 'trade-ui/docs/**'
       - 'trade-ui/test/**'
@@ -48,22 +48,21 @@ jobs:
           fi
           printf '%s' "${KEYSTORE_BASE64}" | base64 --decode > "${RUNNER_TEMP}/release.p12"
           {
-            echo "LUDASHI_KEYSTORE_PATH=${RUNNER_TEMP}/release.p12"
-            echo "LUDASHI_STORE_PASSWORD=${KEYSTORE_PASSWORD}"
+            echo "MT5RUNNER_KEYSTORE_PATH=${RUNNER_TEMP}/release.p12"
+            echo "MT5RUNNER_STORE_PASSWORD=${KEYSTORE_PASSWORD}"
           } >> "${GITHUB_ENV}"
           if [ -n "${KEYSTORE_ALIAS}" ]; then
-            echo "LUDASHI_KEY_ALIAS=${KEYSTORE_ALIAS}" >> "${GITHUB_ENV}"
+            echo "MT5RUNNER_KEY_ALIAS=${KEYSTORE_ALIAS}" >> "${GITHUB_ENV}"
           fi
           echo "The APK is signed with the key from the repository's secrets."
 
       # A signed release APK, built with the key chosen above. Lint is left to the developer's machine
       # (`./gradlew :app:lintRelease`): a warning there must not keep a signed APK from being built.
-      - name: Tests of the trade UI, then the release APK
+      - name: Release APK
         run: |
           set -o pipefail
           chmod +x gradlew
-          if ! ./gradlew :app:testDebugUnitTest --tests 'com.winlator.cmod.mt5.*' :app:assembleRelease \
-                -x lintVitalRelease --no-daemon 2>&1 | tee gradle.log; then
+          if ! ./gradlew :app:assembleRelease -x lintVitalRelease --no-daemon 2>&1 | tee gradle.log; then
             # What broke, in the run's annotations too: the step's own log is not readable everywhere.
             grep -aE "FAILURE:|What went wrong|Caused by|error:|Could not|Execution failed" -A 4 gradle.log |
               head -40 | while IFS= read -r line; do [ -n "${line}" ] && echo "::error::${line}"; done

@@ -25,9 +25,9 @@
 اگر کلید خصوصی خودتان را دارید، فقط کافی است این‌ها را ست کنید و کلید عمومی کنار می‌رود:
 
 ```bash
-export LUDASHI_KEYSTORE_PATH=/path/to/my-release.p12
-export LUDASHI_STORE_PASSWORD='…'
-export LUDASHI_KEY_ALIAS=my-alias        # اگر ست نشود: upstream
+export MT5RUNNER_KEYSTORE_PATH=/path/to/my-release.p12
+export MT5RUNNER_STORE_PASSWORD='…'
+export MT5RUNNER_KEY_ALIAS=my-alias        # اگر ست نشود: release
 ```
 
 روی گیت‌هاب هم همین کار با Secret ها انجام می‌شود (بخش «Build release APK» در
