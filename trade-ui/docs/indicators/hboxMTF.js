@@ -5,10 +5,10 @@
 // overbought and oversold bars. The small buttons at the top right switch each timeframe's boxes.
 
 const FRAMES = [
-  { tf: '1m', on: 'InpTF_M1_Enabled', color: 'InpM1Color', label: 'M1', css: '#1e90ff' },
-  { tf: '3m', on: 'InpTF_M3_Enabled', color: 'InpM3Color', label: 'M3', css: '#00ff00' },
-  { tf: '5m', on: 'InpTF_M5_Enabled', color: 'InpM5Color', label: 'M5', css: '#ffd700' },
-  { tf: '30m', on: 'InpTF_M30_Enabled', color: 'InpM30Color', label: 'M30', css: '#ff0000' },
+  { tf: '1m', on: 'InpTF_M1_Enabled', color: 'InpM1Color', label: 'M1', css: '#1e90ff', alert: 'InpM1Alert', text: 'InpM1AlertText', flag: 'boxM1' },
+  { tf: '3m', on: 'InpTF_M3_Enabled', color: 'InpM3Color', label: 'M3', css: '#00ff00', alert: 'InpM3Alert', text: 'InpM3AlertText', flag: 'boxM3' },
+  { tf: '5m', on: 'InpTF_M5_Enabled', color: 'InpM5Color', label: 'M5', css: '#ffd700', alert: 'InpM5Alert', text: 'InpM5AlertText', flag: 'boxM5' },
+  { tf: '30m', on: 'InpTF_M30_Enabled', color: 'InpM30Color', label: 'M30', css: '#ff0000', alert: 'InpM30Alert', text: 'InpM30AlertText', flag: 'boxM30' },
 ];
 
 /** An EMA that starts at bar `first` with the values so far shared over `period`, as the original's do. */
@@ -51,7 +51,7 @@ function upDown(bars, smoother) {
 }
 
 /** One timeframe's boxes, from the oldest bar to the newest: the original's FullScanTF(). */
-function findBoxes(bars, inputs, distance) {
+function findBoxes(bars, inputs, distance, made) {
   const { up, down } = upDown(bars, inputs.InpSmoother);
   let boxes = [];
   let run = null;
@@ -65,6 +65,7 @@ function findBoxes(bars, inputs, distance) {
       // A new box fades those it covers.
       for (const box of boxes) if (box.live && run.bottom <= box.top && run.top >= box.bottom) box.live = false;
       run.to = time;
+      made.push(time);
       boxes.push(run);
       if (boxes.length > inputs.InpMaxBoxes) boxes.shift();
       run = null;
@@ -77,6 +78,18 @@ function findBoxes(bars, inputs, distance) {
     }
   }
   return boxes;
+}
+
+/** The index of the newest bar at or before `time`, -1 before the first bar. */
+function indexAt(times, time) {
+  let low = 0;
+  let high = times.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (times[middle] <= time) low = middle + 1;
+    else high = middle;
+  }
+  return low - 1;
 }
 
 /** `#rrggbb` seen through: MetaTrader's per cent of transparency. */
@@ -115,6 +128,15 @@ defineIndicator({
     InpMaxBoxes: { default: 500, kind: 'int', min: 1, max: 500, label: 'Most boxes a timeframe' },
     InpMidShow: { default: true, label: 'Middle line' },
     InpFadeTransp: { default: 40, kind: 'int', min: 0, max: 100, label: 'Faded box transparency %' },
+    // هشدار هر تایم‌فریم: وقتی باکس جدیدی از آن تایم‌فریم ساخته می‌شود. هشدار خودکار ساخته می‌شود و هر بار می‌زند.
+    InpM1Alert: { default: false, label: 'هشدار باکس جدید M1' },
+    InpM1AlertText: { default: 'باکس جدید', label: 'متن هشدار M1' },
+    InpM3Alert: { default: false, label: 'هشدار باکس جدید M3' },
+    InpM3AlertText: { default: 'باکس جدید', label: 'متن هشدار M3' },
+    InpM5Alert: { default: false, label: 'هشدار باکس جدید M5' },
+    InpM5AlertText: { default: 'باکس جدید', label: 'متن هشدار M5' },
+    InpM30Alert: { default: false, label: 'هشدار باکس جدید M30' },
+    InpM30AlertText: { default: 'باکس جدید', label: 'متن هشدار M30' },
   },
   plots: [
     // It has no values: with it, the shapes marked `behind` are drawn behind the candles.
@@ -130,6 +152,10 @@ defineIndicator({
     { key: 'fallingFlag', title: 'کندل نزولی (هشدارباکس خاکستری)', message: 'کندل نزولی شد' },
     { key: 'overFlag', title: 'اشباع خرید', message: 'اشباع خرید' },
     { key: 'underFlag', title: 'اشباع فروش', message: 'اشباع فروش' },
+    { key: 'boxM1', title: 'باکس جدید M1', message: 'باکس جدید M1' },
+    { key: 'boxM3', title: 'باکس جدید M3', message: 'باکس جدید M3' },
+    { key: 'boxM5', title: 'باکس جدید M5', message: 'باکس جدید M5' },
+    { key: 'boxM30', title: 'باکس جدید M30', message: 'باکس جدید M30' },
   ],
   // Small buttons at the chart's top right; each switches an on/off input.
   buttons: { show: 'InpShowPanel', items: FRAMES.map((frame) => ({ input: frame.on, label: frame.label, colorInput: frame.color })) },
@@ -140,6 +166,7 @@ defineIndicator({
     const lines = { rising: new Array(n).fill(null), falling: new Array(n).fill(null), over: new Array(n).fill(null), under: new Array(n).fill(null) };
     // 1 on the bars a moment holds, 0 on the others: what an alert is set on (`alertConditions`, not drawn).
     const flags = { risingFlag: new Array(n).fill(0), fallingFlag: new Array(n).fill(0), overFlag: new Array(n).fill(0), underFlag: new Array(n).fill(0) };
+    for (const frame of FRAMES) flags[frame.flag] = new Array(n).fill(0);
     for (let i = 0; i < n; i++) {
       if (inputs.InpColorCandles) {
         const rising = up[i] > down[i];
@@ -153,10 +180,20 @@ defineIndicator({
 
     const drawings = [];
     const distance = inputs.InpDistPips * chart.point * 10;
+    // A box made on a timeframe is a moment on the chart's bar that holds its time, whichever timeframe the chart is on.
+    for (const frame of FRAMES) {
+      if (!inputs[frame.alert] || !mtf[frame.tf]) continue;
+      const made = [];
+      findBoxes(mtf[frame.tf], inputs, distance, made);
+      for (const time of made) {
+        const i = indexAt(bars.time, time);
+        if (i >= 0) flags[frame.flag][i] = 1;
+      }
+    }
     for (const frame of inputs.InpShowBox ? FRAMES : []) {
       if (!inputs[frame.on]) continue;
       const css = inputs[frame.color];
-      for (const { from, to, top, bottom, live } of findBoxes(mtf[frame.tf], inputs, distance)) {
+      for (const { from, to, top, bottom, live } of findBoxes(mtf[frame.tf], inputs, distance, [])) {
         const color = live ? css : see(css, inputs.InpFadeTransp);
         drawings.push({ kind: 'box', behind: true, from: { time: from, value: top }, to: { time: to, value: bottom }, color, fill: live ? see(css, inputs.InpBoxFillTransp) : undefined });
         const middle = (top + bottom) / 2;

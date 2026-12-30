@@ -339,6 +339,8 @@ function adopt(widget: ChartWidget): void {
   executions.set(widget, 'live');
   chart.connectExecution(new Mt5Execution(market, (error) => toast(explainTrade(error), true)));
   if (market.offline) syncExecution(widget);
+  // Offline the older bars come from the saved data, a page at a time, as the chart scrolls back: none is left out at the start.
+  if (market.offline) chart.setHistoryLoader((before, limit) => archive.bars(widget.getSymbol(), widget.getTimeframe() as TimeFrame, limit, before), { pageSize: 1000 });
   // A replay switches the chart to the demo account, and the end of it back to MetaTrader.
   chart.on('replayState', () => syncExecution(widget));
   chart.on('executionError', () => {});
@@ -496,6 +498,53 @@ async function markTrades(): Promise<void> {
     tradesBusy = false;
   }
 }
+
+/** The box alerts of Hoshdar Box MTF (hboxMTF): one for each timeframe whose input is on, made from the indicator's own inputs. */
+const BOX_ALERTS = [
+  { key: 'boxM1', on: 'InpM1Alert', text: 'InpM1AlertText', label: 'M1' },
+  { key: 'boxM3', on: 'InpM3Alert', text: 'InpM3AlertText', label: 'M3' },
+  { key: 'boxM5', on: 'InpM5Alert', text: 'InpM5AlertText', label: 'M5' },
+  { key: 'boxM30', on: 'InpM30Alert', text: 'InpM30AlertText', label: 'M30' },
+];
+/** The alert each chart holds for an indicator's timeframe: `instanceId|key` → alert id. */
+const boxAlerts = new Map<ChartWidget, Map<string, string>>();
+/** Keeps the box alerts as the hboxMTF inputs say: made when a timeframe is switched on, its words kept, removed when it goes off. */
+function syncBoxAlerts(widget: ChartWidget): void {
+  const chart = widget.getChart();
+  const held = boxAlerts.get(widget) ?? new Map<string, string>();
+  boxAlerts.set(widget, held);
+  const indicators = chart.getActiveIndicators().filter((indicator) => indicator.id === 'hboxMTF');
+  const live = new Set<string>();
+  const inputs = (indicator: (typeof indicators)[number], name: string): unknown => indicator.params[name] ?? (indicator.descriptor.inputs?.[name] as { default?: unknown } | undefined)?.default;
+  for (const indicator of indicators) {
+    for (const { key, on, text, label } of BOX_ALERTS) {
+      const id = `${indicator.instanceId}|${key}`;
+      const message = `${label}: ${String(inputs(indicator, text) ?? '')}`;
+      const existing = held.get(id);
+      const made = existing !== undefined && chart.getAlerts().some((alert) => alert.id === existing);
+      if (inputs(indicator, on) !== true) {
+        if (made) chart.removeAlert(existing!);
+        held.delete(id);
+        continue;
+      }
+      live.add(id);
+      if (made) {
+        if (chart.getAlerts().find((alert) => alert.id === existing)?.message !== message) chart.updateAlert(existing!, { message });
+        continue;
+      }
+      // Every time a box is made: no end to it.
+      const alert = chart.createAlert({ on: { indicator: indicator.instanceId, condition: key }, trigger: 'everyTime', message, label: `هشدارباکس ${label}` });
+      if (alert) held.set(id, alert);
+    }
+  }
+  // An indicator that went has its alerts go with it.
+  for (const [id, alert] of held) {
+    if (live.has(id) || indicators.some((indicator) => id.startsWith(`${indicator.instanceId}|`))) continue;
+    if (chart.getAlerts().some((a) => a.id === alert)) chart.removeAlert(alert);
+    held.delete(id);
+  }
+}
+setInterval(() => { if (keeping) for (const widget of charts.keys()) syncBoxAlerts(widget); }, 2000);
 
 /** Offline the demo account has no live price: each chart's last saved close is its mark, unless a replay gives the prices. */
 const offlineMark = new Map<ChartWidget, string>();
