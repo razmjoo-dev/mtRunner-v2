@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 800" width="1600" height="800" role="img" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"><title>PocketNT from top to bottom: Windows programs, Windows&#x27; DLLs, PocketNT, Android</title><defs><linearGradient id="coral" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff9a76"/><stop offset="1" stop-color="#ffb3a7"/></linearGradient><linearGradient id="sun" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffd23f"/><stop offset="1" stop-color="#ffe48a"/></linearGradient><linearGradient id="sky" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#5cc8ff"/><stop offset="1" stop-color="#8fe3ff"/></linearGradient><linearGradient id="lime" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#a5e65a"/><stop offset="1" stop-color="#cdf28a"/></linearGradient></defs>
+<rect width="1600" height="800" rx="36" fill="#fff9ec"/>
+<rect x="40" y="36" width="1520" height="112" rx="28" fill="url(#coral)"/>
+<text x="72" y="86.0" font-size="36" font-weight="700" text-anchor="start" fill="#33302b">Programs</text>
+<text x="72" y="120.0" font-size="23" font-weight="400" text-anchor="start" fill="#33302b">unmodified, ARM64 or x64</text>
+<rect x="390.0" y="54" width="215.6" height="76" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="497.8" y="101.0" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">File Explorer</text>
+<rect x="621.6" y="54" width="215.6" height="76" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="729.4" y="101.0" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">PowerShell</text>
+<rect x="853.2" y="54" width="215.6" height="76" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="961.0" y="101.0" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">7-Zip</text>
+<rect x="1084.8" y="54" width="215.6" height="76" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="1192.6" y="101.0" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">Edge</text>
+<rect x="1316.4" y="54" width="215.6" height="76" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="1424.2" y="101.0" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">.NET apps</text>
+<rect x="40" y="162" width="1520" height="112" rx="28" fill="url(#sun)"/>
+<text x="72" y="212.0" font-size="36" font-weight="700" text-anchor="start" fill="#33302b">Windows&#x27; DLLs</text>
+<text x="72" y="246.0" font-size="23" font-weight="400" text-anchor="start" fill="#33302b">Microsoft&#x27;s own</text>
+<rect x="390.0" y="180" width="215.6" height="76" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="497.8" y="213.0" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">ntdll</text>
+<text x="497.8" y="244.0" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">loader</text>
+<rect x="621.6" y="180" width="215.6" height="76" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="729.4" y="213.0" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">kernel32</text>
+<text x="729.4" y="244.0" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">system</text>
+<rect x="853.2" y="180" width="215.6" height="76" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="961.0" y="213.0" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">user32, gdi32</text>
+<text x="961.0" y="244.0" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">windows</text>
+<rect x="1084.8" y="180" width="215.6" height="76" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="1192.6" y="213.0" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">d3d11, dxgi</text>
+<text x="1192.6" y="244.0" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">graphics</text>
+<rect x="1316.4" y="180" width="215.6" height="76" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="1424.2" y="213.0" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">shell32</text>
+<text x="1424.2" y="244.0" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">desktop</text>
+<rect x="470.0" y="286" width="660" height="40" rx="20" fill="#fff" stroke="#ffd9a8" stroke-width="2"/>
+<text x="800.0" y="314" font-size="23" font-weight="600" text-anchor="middle" fill="#33302b">System calls (svc), caught with seccomp</text>
+<path d="M380.0 285v42m-9 -10l9 10l9 -10m-18 -22l9 -10l9 10" fill="none" stroke="#ff9f43" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1220.0 285v42m-9 -10l9 10l9 -10m-18 -22l9 -10l9 10" fill="none" stroke="#ff9f43" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="40" y="338" width="1520" height="250" rx="28" fill="url(#sky)"/>
+<text x="72" y="442.0" font-size="36" font-weight="700" text-anchor="start" fill="#33302b">PocketNT</text>
+<text x="72" y="476.0" font-size="23" font-weight="400" text-anchor="start" fill="#33302b">our own kernel,</text>
+<text x="72" y="506.0" font-size="23" font-weight="400" text-anchor="start" fill="#33302b">drivers and shell</text>
+<rect x="390.0" y="358" width="215.6" height="97" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="497.8" y="401.5" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">Memory</text>
+<text x="497.8" y="432.5" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">sections, images</text>
+<rect x="621.6" y="358" width="215.6" height="97" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="729.4" y="401.5" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">Processes</text>
+<text x="729.4" y="432.5" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">threads, waits</text>
+<rect x="853.2" y="358" width="215.6" height="97" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="961.0" y="401.5" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">Files</text>
+<text x="961.0" y="432.5" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">drives, registry</text>
+<rect x="1084.8" y="358" width="215.6" height="97" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="1192.6" y="401.5" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">Messages</text>
+<text x="1192.6" y="432.5" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">ALPC, pipes</text>
+<rect x="1316.4" y="358" width="215.6" height="97" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="1424.2" y="401.5" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">Network</text>
+<text x="1424.2" y="432.5" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">sockets, DNS</text>
+<rect x="390.0" y="471" width="215.6" height="97" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="497.8" y="514.5" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">Windows</text>
+<text x="497.8" y="545.5" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">input, messages</text>
+<rect x="621.6" y="471" width="215.6" height="97" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="729.4" y="514.5" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">GDI</text>
+<text x="729.4" y="545.5" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">drawing, text</text>
+<rect x="853.2" y="471" width="215.6" height="97" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="961.0" y="514.5" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">Direct3D</text>
+<text x="961.0" y="545.5" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">display driver</text>
+<rect x="1084.8" y="471" width="215.6" height="97" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="1192.6" y="514.5" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">Sound</text>
+<text x="1192.6" y="545.5" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">play, record</text>
+<rect x="1316.4" y="471" width="215.6" height="97" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="1424.2" y="514.5" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">Shell</text>
+<text x="1424.2" y="545.5" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">Start, taskbar</text>
+<rect x="470.0" y="600" width="660" height="40" rx="20" fill="#fff" stroke="#ffd9a8" stroke-width="2"/>
+<text x="800.0" y="628" font-size="23" font-weight="600" text-anchor="middle" fill="#33302b">An ordinary app: no root, no virtual machine</text>
+<path d="M380.0 599v42m-9 -10l9 10l9 -10m-18 -22l9 -10l9 10" fill="none" stroke="#ff9f43" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1220.0 599v42m-9 -10l9 10l9 -10m-18 -22l9 -10l9 10" fill="none" stroke="#ff9f43" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="40" y="652" width="1520" height="112" rx="28" fill="url(#lime)"/>
+<text x="72" y="702.0" font-size="36" font-weight="700" text-anchor="start" fill="#33302b">Android</text>
+<text x="72" y="736.0" font-size="23" font-weight="400" text-anchor="start" fill="#33302b">on the phone&#x27;s own CPU</text>
+<rect x="390.0" y="670" width="215.6" height="76" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="497.8" y="717.0" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">Linux kernel</text>
+<rect x="621.6" y="670" width="215.6" height="76" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="729.4" y="703.0" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">Vulkan</text>
+<text x="729.4" y="734.0" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">GPU driver</text>
+<rect x="853.2" y="670" width="215.6" height="76" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="961.0" y="703.0" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">AAudio</text>
+<text x="961.0" y="734.0" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">sound</text>
+<rect x="1084.8" y="670" width="215.6" height="76" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="1192.6" y="703.0" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">Touch</text>
+<text x="1192.6" y="734.0" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">and keyboard</text>
+<rect x="1316.4" y="670" width="215.6" height="76" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="1424.2" y="703.0" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">Storage</text>
+<text x="1424.2" y="734.0" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">phone&#x27;s files</text>
+</svg>

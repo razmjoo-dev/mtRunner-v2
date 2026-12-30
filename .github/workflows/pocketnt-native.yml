@@ -1,0 +1,57 @@
+# Builds the native parts of the vendored PocketNT (pocketnt/): the kernel and its Android programs with
+# the NDK, and the Windows DLLs and the shell with zig. Separate from the APK workflow, so a failure here
+# does not stop the release APK. Needs no phone and no Windows image.
+name: PocketNT native build
+
+on:
+  push:
+    paths:
+      - 'pocketnt/**'
+      - '.github/workflows/pocketnt-native.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pocketnt-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: Kernel, driver and shell
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Ninja, Zig and the NDK
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq ninja-build
+          pip install --break-system-packages ziglang==0.17.0 || pip install --break-system-packages ziglang
+          printf '#!/bin/sh\nexec python3 -m ziglang "$@"\n' | sudo tee /usr/local/bin/zig >/dev/null
+          sudo chmod +x /usr/local/bin/zig && zig version
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" >/dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+
+      - name: Kernel and Android programs
+        working-directory: pocketnt
+        run: ./scripts/build_kernel.sh
+
+      - name: Windows DLLs and shell
+        working-directory: pocketnt
+        run: |
+          ./scripts/build_driver.sh
+          ./scripts/build_shell.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pocketnt-native
+          path: |
+            pocketnt/build/android/pocketnt
+            pocketnt/build/android/pntgpu
+            pocketnt/build/android/pntsound
+            pocketnt/build/android/pntsetup
+            pocketnt/build/guest/*.dll
+            pocketnt/build/guest/pntshell.exe
+          if-no-files-found: error

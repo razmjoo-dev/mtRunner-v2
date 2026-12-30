@@ -1,0 +1,13 @@
+#!/bin/sh
+# Stands in for adb where PocketNT runs on this computer itself, an ARM64 one with Linux (scripts/test_local.sh).
+# It knows only what scripts/test_device.sh asks for.
+what=$1
+shift
+case $what in
+    shell) exec sh -c "$*" </dev/null ;;
+    push)
+        [ "$1" = -q ] && shift
+        exec cp "$@" ;;  # the last one is the directory they go to
+esac
+echo "adb stand-in: $what?" >&2
+exit 2
