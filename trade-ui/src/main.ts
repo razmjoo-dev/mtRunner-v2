@@ -21,6 +21,7 @@ import { trades, type Trade } from './history';
 import { TradePanel } from './panel';
 import { explain, explainTrade } from './words';
 import { mcpToolList, runTool } from './mcp';
+import indicatorDocs from '../docs/WRITING-INDICATORS.md?raw';
 import { DemoAccount, DemoVenue, loadDemoSettings, saveDemoSettings, type DemoSettings } from './demo';
 import { liveVenue, type Venue } from './venue';
 
@@ -664,7 +665,7 @@ native.mcpTools(JSON.stringify(mcpToolList()));
 window.tcMcp = (reqId, name, argsJson) => {
   let out: { ok: boolean; result?: unknown; error?: string };
   try {
-    const result = runTool(name, JSON.parse(argsJson || '{}') as Record<string, unknown>, { active, symbols: () => market.symbolNames(), timeframes: () => CHART_TIMEFRAMES });
+    const result = runTool(name, JSON.parse(argsJson || '{}') as Record<string, unknown>, { active, symbols: () => market.symbolNames(), timeframes: () => CHART_TIMEFRAMES, indicatorDocs: () => indicatorDocs });
     out = { ok: true, result };
   } catch (error) {
     out = { ok: false, error: error instanceof Error ? error.message : String(error) };
