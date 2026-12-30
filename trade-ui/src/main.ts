@@ -421,9 +421,7 @@ const save = () => {
   if (keeping && grid) localStorage.setItem(VIEW, grid.getLayoutContent());
 };
 /** The view is kept a moment after the last change: one write, not one per change. */
-// Asked once a minute, not on every change of the chart: each request waits in the expert advisor behind the bars.
-setTimeout(() => void markTrades(), 8_000);
-setInterval(() => void markTrades(), 60_000);
+setInterval(() => void markTrades(), 20_000);
 const keepView = (): void => {
   clearTimeout(saving);
   saving = window.setTimeout(save, 800);
@@ -454,8 +452,6 @@ const lineColor = (by: 'stop' | 'target' | 'manual'): string => (by === 'stop' ?
 async function markTrades(): Promise<void> {
   // The history is asked for at most every few seconds, and not again while it is on its way.
   if (tradesBusy || !keeping || charts.size === 0 || Date.now() - tradesAt < 5000) return;
-  // While an older page of bars is on its way, nothing else is asked of MetaTrader: the chart keeps its place.
-  if ([...charts.keys()].some((widget) => widget.getChart().isLoadingHistory())) return;
   tradesBusy = true;
   tradesAt = Date.now();
   try {
@@ -520,6 +516,7 @@ async function offlineMarks(): Promise<void> {
 /** What a chart shows changed: MetaTrader is told what to send, and the view is kept. */
 function changed(): void {
   if (!keeping) return;
+  void markTrades();
   if (market.offline) void offlineMarks();
   market.setShown([...charts.keys()].map((widget) => ({ symbol: widget.getSymbol(), reads: library.reads(widget.getChart()) })));
   for (const widget of charts.keys()) worthOf(widget);
