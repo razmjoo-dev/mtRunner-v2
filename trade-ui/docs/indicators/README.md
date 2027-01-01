@@ -19,6 +19,8 @@
 | `indicators/lsrBacktest.js` | اندیکاتور | `lsrBacktest` | `buy`، `sell` (ورود) | — | `lsrPro` باید در فهرست اپ باشد؛ کتابخانهٔ `backtest` در همین فایل است | روی قیمت |
 | `indicators/doubleTopReversal.js` | اندیکاتور | `doubleTopRev` | `entryLong`، `entryShort` (ورود)، `exitFlag`، `topCand`، `bottomCand`، `failFlag` (برای هشدار) | — | ندارد | روی قیمت |
 | `indicators/doubleTopBacktest.js` | اندیکاتور | `doubleTopBacktest` | `buy`، `sell` (ورود؛ حد ضرر و حد سود پیش‌فرض از خود الگو) | — | `doubleTopRev` باید در فهرست اپ باشد؛ کتابخانهٔ `backtest` در همین فایل است (با خروج trail و زمانی) | روی قیمت |
+| `indicators/algoAlphaTrend.js` | اندیکاتور | `algoTrend` | `bullFlag`، `bearFlag` (روند تازه)، `pocCrossFlag` (عبور از POC) | — | ندارد | روی قیمت |
+| `indicators/algoAlphaBacktest.js` | اندیکاتور | `algoTrendBacktest` | `buy`، `sell` (ورود؛ خروج با بازگشت روند، حد ضرر ATR) | — | `algoTrend` باید در فهرست اپ باشد؛ کتابخانهٔ `backtest` در همین فایل است | روی قیمت |
 | `indicators/boxBreak.js` | اندیکاتور (فقط برای مطالعه) | `boxBreak` | `buy`، `sell` | — | ندارد | روی قیمت |
 | `libraries/backtest.js` | کتابخانه (اندیکاتور نیست) | — | تابع `backtest(bars, signals, settings)` | — | ندارد | بالای اندیکاتوری که از آن استفاده می‌کند |
 
@@ -55,6 +57,15 @@
 **خروج‌ها:** مدل Runner با trail (روی کلوز) و خروج زمانی (`InpMaxHold`) در بک‌تست هست و با خود اندیکاتور یکی است. «معکوس» پیش‌فرض خاموش است.
 **پیش‌نیاز:** `doubleTopReversal` را اول در اپ وارد کن.
 
+### `algoAlphaTrend.js` — Trend Volume Profile & Reversal Signals
+تبدیل اسکریپت Pine «Trend Volume Profile & Reversal Signals [AlgoAlpha]». VWAP غلتان و EMA آن، روند چسبنده، پروفایل حجم هر بخش روند با POC پویا، پروفایل‌های قبلی، نشانهٔ بازگشت روند و هشدار عبور از POC.
+**فرق‌ها:** سایهٔ گرادیان زیر VWAP و رنگ‌کردن کندل‌ها ساده‌تر است؛ پروفایل‌ها با کادر کشیده می‌شوند.
+**فقط نمایش و هشدار است؛ معامله نمی‌زند.** برای معامله، `algoAlphaBacktest.js` را وارد کن.
+
+### `algoAlphaBacktest.js` — بک‌تست Trend Volume Profile
+ورود روی هر بازگشت روند (صعودی: خرید، نزولی: فروش) با بسته‌شدن همان کندل. خروج با بازگشت روند بعدی (معکوس روشن است). **حد ضرر پیش‌فرض ATR(14) × ۲** است و حد سود پیش‌فرض خاموش است؛ می‌توانی دستی، ضریبی یا خاموش کنی. قاعده‌های حد ضرر و سود از من است، چون Pine معامله ندارد.
+**پیش‌نیاز:** `algoAlphaTrend` را اول در اپ وارد کن.
+
 ### `boxBreak.js` — سقف‌شکن جعبه (فقط مطالعه)
 از اپ حذف شده است. منطق شکست جعبه و کال مارجین را دارد و برای خواندن نگه داشته شده است؛ کتابخانهٔ `backtest` را ندارد.
 
@@ -69,6 +80,7 @@
 ۲. `hboxBacktest.js` را وارد کن (نیازمند مرحلهٔ ۱).
 ۲-ب. `lsrPro.js` و بعد `lsrBacktest.js` (نیازمند `lsrPro`) در صورت نیاز به LSR PRO.
 ۲-پ. `doubleTopReversal.js` و بعد `doubleTopBacktest.js` (نیازمند `doubleTopReversal`) در صورت نیاز به Double Top Reversal.
+۲-ت. `algoAlphaTrend.js` و بعد `algoAlphaBacktest.js` (نیازمند `algoAlphaTrend`) در صورت نیاز به Trend Volume Profile.
 ۳. `msMTF.js` در صورت نیاز.
 
 ترتیب وارد کردن مهم نیست: `ta.custom` هنگام اجرا اندیکاتور مقصد را از فهرست اپ پیدا می‌کند. فقط باید هر دو در اپ باشند.
