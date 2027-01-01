@@ -33,6 +33,8 @@ defineIndicator({
     InpShowBSL: { default: true, label: 'نمایش BSL (سطح خرید، سبز)' },
     InpShowSSL: { default: true, label: 'نمایش SSL (سطح فروش، قرمز)' },
     InpShowLevelLabels: { default: true, label: 'برچسب سطح‌ها' },
+    InpShowSwept: { default: true, label: 'خط‌های شکسته‌شده (خاکستری)' },
+    InpShowButtons: { default: true, label: 'دکمه‌های کوچک روی نمودار' },
     InpEnableBuy: { default: true, label: 'فعال بودن خرید' },
     InpEnableSell: { default: true, label: 'فعال بودن فروش' },
     InpConfirmation: {
@@ -61,6 +63,11 @@ defineIndicator({
     { key: 'buyMark', title: 'BUY', kind: 'markers', shape: 'labelUp', position: 'belowBar', color: '#00ff00', text: 'BUY', size: 10 },
     { key: 'sellMark', title: 'SELL', kind: 'markers', shape: 'labelDown', position: 'aboveBar', color: '#ff0000', text: 'SELL', size: 10 },
   ],
+  // دکمهٔ روشن/خاموش خط‌های شکسته‌شده، گوشهٔ بالا-چپ نمودار.
+  buttons: {
+    show: 'InpShowButtons',
+    items: [{ input: 'InpShowSwept', label: 'شکسته' }],
+  },
   alertConditions: [
     { key: 'buyFlag', title: 'BUY', message: 'سیگنال خرید: sweep سطح SSL' },
     { key: 'sellFlag', title: 'SELL', message: 'سیگنال فروش: sweep سطح BSL' },
@@ -226,7 +233,7 @@ defineIndicator({
             italic: false,
           });
         }
-      } else {
+      } else if (inputs.InpShowSwept) {
         // سطح شکسته‌شده: خط خاکستری نقطه‌چین تا کندل شکست، بدون برچسب.
         drawings.push({ kind: 'line', from, to: target, color: '#808080', width: 2, lineStyle: 'dotted', extend: 'none' });
       }

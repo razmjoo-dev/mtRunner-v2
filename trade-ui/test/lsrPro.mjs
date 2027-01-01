@@ -115,6 +115,15 @@ assert.equal(sum(filtered.sellFlag), 0, 'with the EMA filter, no SELL while pric
 const rsiBlocked = run(rising, { InpConfirmation: 'reclaim', InpUseRSI: true, InpSellRSI: 50, InpRSILength: 14 });
 assert.equal(sum(rsiBlocked.sellFlag), 0, 'RSI is high in a rising market: no SELL');
 
+// ---- the grey dotted swept lines can be hidden, and the button toggles the same switch ----
+const greyOf = (o) => run(sweepDown, { InpConfirmation: 'reclaim', ...o }).drawings.filter((d) => d.kind === 'line' && d.color === '#808080');
+assert.ok(greyOf({}).length > 0, 'swept lines are drawn by default');
+assert.equal(greyOf({ InpShowSwept: false }).length, 0, 'hidden when the switch is off');
+assert.equal(def.buttons.show, 'InpShowButtons');
+assert.equal(def.buttons.items[0].input, 'InpShowSwept', 'the button toggles the swept-lines switch');
+assert.equal(def.inputs[def.buttons.items[0].input].default, true);
+assert.equal(def.inputs[def.buttons.show].default, true);
+
 // ---- the EMA line is only drawn when asked ----
 assert.equal(run(sweepDown).ema.every((v) => v === null), true, 'EMA hidden by default');
 assert.equal(run(sweepDown, { InpShowEMA: true, InpEMALength: 5 }).ema.some((v) => v !== null), true, 'EMA shown when asked');
