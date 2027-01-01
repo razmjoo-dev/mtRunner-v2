@@ -14,6 +14,7 @@ import { marksOnly, Mt5Execution } from './execution';
 import { icon } from './icons';
 import { savePicture, type PictureOptions } from './picture';
 import { playAlert, unlockSound } from './sound';
+import { ReplayBoxAlerts, flagUp } from './replayAlerts';
 import { Library } from './library';
 import { CHART_TIMEFRAMES, Market } from './market';
 import { native } from './native';
@@ -82,8 +83,11 @@ let demoView: DemoVenue | null = null;
 const live = liveVenue(market);
 const venueNow = (): Venue => {
   const widget = active();
-  return demoView && widget && executions.get(widget) === 'demo' ? demoView : live;
+  if (demoView && (market.offline || (widget && executions.get(widget) === 'demo'))) return demoView;
+  return live;
 };
+/** Offline the market is closed: no live candle, no stream. The chart is told so (its session phase). */
+const OFFLINE_PHASE = { phase: 'closed' as const, reason: 'آفلاین: داده‌های ذخیره‌شده' };
 const panel = new TradePanel(market, venueNow, (symbol) => void active()?.setSymbol(symbol), accountSheet);
 // The crosshair: a long press on a chart turns it on and a short tap turns it off (crosshair.ts). This button does the same.
 const crossButton = h('button', { class: `chart-button${look.crosshair ? ' on' : ''}`, title: 'نشانگر', 'aria-label': 'نشانگر', 'aria-pressed': String(look.crosshair) }, icon('crosshair'));
@@ -102,7 +106,7 @@ const tools = h('div', { class: 'chart-tools' }, crossButton, drawButton, panel.
 const screen = h('main', { class: 'trade-screen' }, bar.el, h('div', { class: 'stage' }, h('div', { class: 'chart-holder' }, chartBox, tools), panel.el));
 
 liveButton.addEventListener('click', () => {
-  if (!grid) return;
+  if (!grid || market.offline) return;
   scrollToLive(grid, crosshair.enabled);
   toast('به کندل زنده رفتیم.');
 });
@@ -270,6 +274,8 @@ async function build(): Promise<void> {
       ? (first?.timeframe && hasSaved(symbol, first.timeframe) ? first.timeframe : archive.SAVED_TIMEFRAMES.find((frame) => hasSaved(symbol, frame)) ?? '5m')
       : first?.timeframe && CHART_TIMEFRAMES.includes(first.timeframe) ? first.timeframe : '5m';
     await market.knowClock([...new Set([symbol, ...watched.slice(0, 12).map((s) => s.name)])]);
+    if (market.offline) demoAccount();
+    liveButton.hidden = market.offline;
 
     put(root, screen);
     registerWidgetLocales();
@@ -339,13 +345,22 @@ function adopt(widget: ChartWidget): void {
   crosshair.attach(widget);
   charts.set(widget, over);
   library.charts.add(chart);
-  executions.set(widget, 'live');
-  chart.connectExecution(new Mt5Execution(market, (error) => toast(explainTrade(error), true)));
-  if (market.offline) syncExecution(widget);
+  executions.set(widget, market.offline ? 'demo' : 'live');
+  chart.connectExecution(market.offline ? demoAccount() : new Mt5Execution(market, (error) => toast(explainTrade(error), true)));
+  if (market.offline) {
+    chart.setSessionPhase(OFFLINE_PHASE);
+    // The phase belongs to the symbol: a new symbol starts without one, so it is said again.
+    chart.on('symbolChange', () => chart.setSessionPhase(OFFLINE_PHASE));
+  }
   // Offline the older bars come from the saved data, a page at a time, as the chart scrolls back: none is left out at the start.
   if (market.offline) chart.setHistoryLoader((before, limit) => archive.bars(widget.getSymbol(), widget.getTimeframe() as TimeFrame, limit, before), { pageSize: 1000 });
   // A replay switches the chart to the demo account, and the end of it back to MetaTrader.
-  chart.on('replayState', () => syncExecution(widget));
+  chart.on('replayState', ({ payload }) => {
+    if (payload.state === 'stopped') replayBoxes.get(widget)?.reset();
+    syncExecution(widget);
+  });
+  // The box alerts, in a replay: the chart tells none of an indicator's channels while it replays.
+  chart.on('replayStep', ({ payload }) => replayBoxAlerts(widget, payload));
   chart.on('executionError', () => {});
   // An alert that goes off makes its sound, and says what it is: on the headset when one is in use.
   chart.on('alertTriggered', ({ payload: alert }) => {
@@ -511,6 +526,38 @@ const BOX_ALERTS = [
 ];
 /** The alert each chart holds for an indicator's timeframe: `instanceId|key` → alert id. */
 const boxAlerts = new Map<ChartWidget, Map<string, string>>();
+/** An input's value of an indicator: what it was set to, else its default. */
+function indicatorInput(indicator: { params: Record<string, unknown>; descriptor: { inputs?: object } }, name: string): unknown {
+  return indicator.params[name] ?? (indicator.descriptor.inputs?.[name as keyof typeof indicator.descriptor.inputs] as { default?: unknown } | undefined)?.default;
+}
+/** The box alerts each chart tells during a replay, by what the replay has told already. */
+const replayBoxes = new WeakMap<ChartWidget, ReplayBoxAlerts>();
+/**
+ * A replay step: the box alerts of hboxMTF whose box is made on the bar shown are told as the live ones are (sound, the phone's
+ * notification, a toast). The chart itself does not tell an indicator's channels during a replay.
+ */
+function replayBoxAlerts(widget: ChartWidget, step: { barIndex: number; time: number; cause?: 'play' | 'seek' | 'series' }): void {
+  const chart = widget.getChart();
+  const told = replayBoxes.get(widget) ?? new ReplayBoxAlerts();
+  replayBoxes.set(widget, told);
+  const candidates: { id: string; flagged: boolean }[] = [];
+  const messages = new Map<string, string>();
+  for (const indicator of chart.getActiveIndicators().filter((active) => active.id === 'hboxMTF')) {
+    const entry = chart.getIndicatorOutput(indicator.instanceId)?.series?.[step.barIndex];
+    for (const { key, on, text, label } of BOX_ALERTS) {
+      if (indicatorInput(indicator, on) !== true) continue;
+      const id = `${indicator.instanceId}|${key}`;
+      candidates.push({ id, flagged: flagUp(entry, key) });
+      messages.set(id, `${label}: ${String(indicatorInput(indicator, text) ?? '')}`);
+    }
+  }
+  for (const id of told.due(step, candidates)) {
+    const text = messages.get(id) ?? 'باکس جدید';
+    toast(`هشدار: ${text}`);
+    native.alert('هشدار نمودار', text);
+    playAlert();
+  }
+}
 /** Keeps the box alerts as the hboxMTF inputs say: made when a timeframe is switched on, its words kept, removed when it goes off. */
 function syncBoxAlerts(widget: ChartWidget): void {
   const chart = widget.getChart();
@@ -518,7 +565,7 @@ function syncBoxAlerts(widget: ChartWidget): void {
   boxAlerts.set(widget, held);
   const indicators = chart.getActiveIndicators().filter((indicator) => indicator.id === 'hboxMTF');
   const live = new Set<string>();
-  const inputs = (indicator: (typeof indicators)[number], name: string): unknown => indicator.params[name] ?? (indicator.descriptor.inputs?.[name] as { default?: unknown } | undefined)?.default;
+  const inputs = indicatorInput;
   for (const indicator of indicators) {
     for (const { key, on, text, label } of BOX_ALERTS) {
       const id = `${indicator.instanceId}|${key}`;
@@ -637,7 +684,7 @@ function syncExecution(widget: ChartWidget): void {
   // Offline there is no MetaTrader: the charts trade on the demo account, as a replay does.
   const want: 'live' | 'demo' = market.offline || chart.isReplayActive() ? 'demo' : 'live';
   if (executions.get(widget) === want) return;
-  if (want === 'demo' && [...executions].some(([other, mode]) => other !== widget && mode === 'demo')) {
+  if (want === 'demo' && !market.offline && [...executions].some(([other, mode]) => other !== widget && mode === 'demo')) {
     toast('حساب دمو فقط روی یک نمودار بازپخش می‌شود؛ این نمودار روی متاتریدر می‌ماند.', true);
     return;
   }

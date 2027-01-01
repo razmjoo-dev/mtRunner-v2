@@ -183,6 +183,12 @@ export class Market {
   /** Offline on or off. */
   goOffline(on: boolean): void {
     this.offline = on;
+    // What MetaTrader said is not true offline: it is forgotten here, without telling the charts (they are built again).
+    if (on) {
+      this.live = null;
+      this.watched = '';
+      this.quotes.clear();
+    }
     this.tell();
   }
 
@@ -197,6 +203,7 @@ export class Market {
   }
 
   private takeState(state: NativeState): void {
+    if (this.offline) return;
     const was = this.state.phase;
     this.state = state;
     if (state.phase !== 'running' && was === 'running') this.lose();
@@ -218,6 +225,7 @@ export class Market {
   }
 
   private takeLive(text: string): void {
+    if (this.offline) return;
     let live: Live;
     try {
       live = JSON.parse(text) as Live;
@@ -330,6 +338,7 @@ export class Market {
   }
 
   async deals(days: number): Promise<Deal[]> {
+    if (this.offline) return [];
     const from = this.clock.toServer(Math.floor(Date.now() / 1000) - days * 86_400);
     const { deals } = await native.request<{ deals: (Deal & { sl?: number; tp?: number })[] }>({ op: 'deals', from, limit: 300 });
     return deals.map(({ sl, tp, ...deal }) => ({ ...deal, time: this.clock.toUtc(deal.time), stop: sl ?? 0, target: tp ?? 0 }));
@@ -340,6 +349,7 @@ export class Market {
    * never runs it twice and never runs it late.
    */
   trade(op: 'order' | 'modify' | 'cancel' | 'protect' | 'close' | 'reverse', fields: Record<string, string | number | undefined>, cid: string = crypto.randomUUID()): Promise<{ order: string; deal: string; price: number; volume: number }> {
+    if (this.offline) return Promise.reject(new Error('آفلاین: معامله ممکن نیست.'));
     return native.request({ op, ...fields, cid, time: Math.floor(Date.now() / 1000) }, 60_000);
   }
 
@@ -361,7 +371,7 @@ export class Market {
 
   /** Tells the expert advisor what live.json is to carry, when that changed. */
   private sendWatch(): void {
-    if (!this.live) return;
+    if (!this.live || this.offline) return;
     const symbols = new Set<string>(this.shown);
     const series = new Set<string>();
     for (const { symbol, timeframe } of [...this.subscriptions, ...this.reads.values()]) {
@@ -381,6 +391,9 @@ export class Market {
     supportedTimeframes: CHART_TIMEFRAMES,
     getBars: ({ symbol, timeframe, countBack, before }) => this.bars(symbol, timeframe, countBack, before),
     subscribeBars: ({ symbol, timeframe }, on) => {
+      // Offline there is no stream to wait for: the chart shows the saved bars as a closed market's (see main.ts). Saying
+      // 'disconnected' here would make the chart load its bars again and start over from the beginning.
+      if (this.offline) return () => {};
       const subscription: Subscription = { symbol, timeframe, on, last: 0, filling: false };
       this.subscriptions.add(subscription);
       this.sendWatch();
