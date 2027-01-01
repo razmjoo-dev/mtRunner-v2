@@ -18,6 +18,7 @@
 | `indicators/lsrPro.js` | اندیکاتور | `lsrPro` | `buyFlag`، `sellFlag` (سیگنال)، `bslSweepFlag`، `sslSweepFlag`، `newBslFlag`، `newSslFlag` (برای هشدار) | — | ندارد | روی قیمت |
 | `indicators/lsrBacktest.js` | اندیکاتور | `lsrBacktest` | `buy`، `sell` (ورود) | — | `lsrPro` باید در فهرست اپ باشد؛ کتابخانهٔ `backtest` در همین فایل است | روی قیمت |
 | `indicators/doubleTopReversal.js` | اندیکاتور | `doubleTopRev` | `entryLong`، `entryShort` (ورود)، `exitFlag`، `topCand`، `bottomCand`، `failFlag` (برای هشدار) | — | ندارد | روی قیمت |
+| `indicators/doubleTopBacktest.js` | اندیکاتور | `doubleTopBacktest` | `buy`، `sell` (ورود؛ حد ضرر و حد سود پیش‌فرض از خود الگو) | — | `doubleTopRev` باید در فهرست اپ باشد؛ کتابخانهٔ `backtest` در همین فایل است | روی قیمت |
 | `indicators/boxBreak.js` | اندیکاتور (فقط برای مطالعه) | `boxBreak` | `buy`، `sell` | — | ندارد | روی قیمت |
 | `libraries/backtest.js` | کتابخانه (اندیکاتور نیست) | — | تابع `backtest(bars, signals, settings)` | — | ندارد | بالای اندیکاتوری که از آن استفاده می‌کند |
 
@@ -48,6 +49,11 @@
 تبدیل اسکریپت Pine «Double Top Reversal Setups [tradewsamet]». دابل تاپ و دابل باتم را پیدا می‌کند، کاندید را تا شکست گردن دنبال می‌کند و ورود را روی کلوز شکست می‌گذارد. ابطال بالای دو سقف (یا زیر دو کف) با بافر ATR است، و خروج با مدل Runner (پیش‌فرض)، هدف ثابت R، یا حرکت اندازه‌گیری‌شده. همه با خروج زمانی تمام می‌شوند. جعبهٔ پوزیشن، خط گردن، مسیر trail، داشبورد و شش هشدار دارد.
 **فقط نمایش و هشدار است؛ معامله نمی‌زند** (نسخهٔ بک‌تست هنوز ساخته نشده است). ورودی‌ها و خروج‌ها روی بافرها هستند تا بعداً بک‌تست بشوند.
 
+### `doubleTopBacktest.js` — بک‌تست Double Top Reversal
+هر سیگنال ورود «Double Top Reversal» یک معامله است (ورود با بسته‌شدن همان کندل). **حد ضرر پیش‌فرض ابطال الگو است** و **حد سود پیش‌فرض هدف مدل خروج** (Fixed R یا حرکت اندازه‌گیری‌شده). در مدل Runner هدف ثابتی نیست، پس حد سود خالی است. هر دو را می‌توان دستی (پوینت) گذاشت یا خاموش کرد.
+**محدودیت:** خروج Runner با trail و خروج زمانی در بک‌تست نیست؛ معامله با حد ضرر یا سیگنال مخالف (در تنظیم «معکوس») بسته می‌شود. بنابراین نتیجه در مدل Runner با نتیجهٔ خود اندیکاتور فرق دارد.
+**پیش‌نیاز:** `doubleTopReversal` را اول در اپ وارد کن.
+
 ### `boxBreak.js` — سقف‌شکن جعبه (فقط مطالعه)
 از اپ حذف شده است. منطق شکست جعبه و کال مارجین را دارد و برای خواندن نگه داشته شده است؛ کتابخانهٔ `backtest` را ندارد.
 
@@ -61,7 +67,7 @@
 ۱. `hboxMTF.js` را وارد کن (هشدارباکس).
 ۲. `hboxBacktest.js` را وارد کن (نیازمند مرحلهٔ ۱).
 ۲-ب. `lsrPro.js` و بعد `lsrBacktest.js` (نیازمند `lsrPro`) در صورت نیاز به LSR PRO.
-۲-پ. `doubleTopReversal.js` در صورت نیاز به Double Top Reversal.
+۲-پ. `doubleTopReversal.js` و بعد `doubleTopBacktest.js` (نیازمند `doubleTopReversal`) در صورت نیاز به Double Top Reversal.
 ۳. `msMTF.js` در صورت نیاز.
 
 ترتیب وارد کردن مهم نیست: `ta.custom` هنگام اجرا اندیکاتور مقصد را از فهرست اپ پیدا می‌کند. فقط باید هر دو در اپ باشند.
