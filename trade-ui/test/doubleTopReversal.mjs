@@ -67,4 +67,32 @@ assert.equal(t.exitPx[tExit], closes[tExit], 'time exit at that bar close');
 const s = run({ InpSide: 'Double Bottoms' });
 assert.deepEqual(idx(s.entryShort), [], 'no short when only double bottoms are traded');
 
+// ---- the money backtest inside the indicator ----
+const btTable = (out) => out.drawings.find((d) => d.kind === 'table' && d.position === 'bottom-right');
+const cellOf = (table, name) => {
+  const c = table.cells.find((x) => x.column === 0 && x.text === name);
+  return c ? table.cells.find((x) => x.column === 1 && x.row === c.row).text : null;
+};
+// a Fixed R 0.5 target: one short trade, closed with a gain
+const won = run({ InpExitModel: 'Fixed R', InpFixedR: 0.5, InpBtCapital: 10000, InpBtRisk: 1 });
+const wt = btTable(won);
+assert.ok(wt, 'the backtest table is drawn at the bottom right');
+assert.equal(cellOf(wt, 'معامله‌ها'), '1 (برد 1)', 'one closed trade, a win');
+const bal = cellOf(wt, 'سرمایه → پایان').split('→')[1].trim();
+assert.ok(Number(bal) > 10000, 'the balance grows on a winning target');
+// the lot size: risk money 100 / (risk distance × 100), rounded down to 0.01
+const risk = won.stopPx[42] - 100;
+const lots = Math.floor((100 / (risk * 100)) / 0.01 + 1e-9) * 0.01;
+const expectGain = (100 - (100 - 0.5 * risk)) * lots * 100;
+assert.ok(Math.abs(Number(bal) - (10000 + expectGain)) < 0.01, 'the gain is the target distance × lots × contract');
+
+// a small account: the lot size is below 0.01, so the trade is skipped
+const small = run({ InpExitModel: 'Fixed R', InpFixedR: 0.5, InpBtCapital: 100, InpBtRisk: 1 });
+assert.equal(cellOf(btTable(small), 'معامله‌ها'), '0 (برد 0)', 'no trade fits the account');
+assert.equal(cellOf(btTable(small), 'ردشده (حجم کمتر از ۰٫۰۱)'), '1', 'the skipped trade is counted');
+
+// switched off: no table
+const off = run({ InpBtOn: false });
+assert.equal(btTable(off), undefined, 'no backtest table when it is off');
+
 console.log('doubleTopReversal: all right');

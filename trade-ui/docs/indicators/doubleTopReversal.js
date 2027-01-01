@@ -276,6 +276,62 @@ function runEngine(bars, inp, atr) {
   return { B, setups, ends, recR, recT, cfT, flT, totalR, sd, live, lPHb, lPLb };
 }
 
+/**
+ * بک‌تست داخلی: پول معامله‌های بسته‌شدهٔ موتور (به ترتیب). هر معامله «ریسک٪ از بالانس» را می‌برد:
+ * حجم = پول ریسک ÷ (فاصلهٔ ریسک × اندازهٔ قرارداد)، پایین‌گرد به ۰٫۰۱ لات. اسپرد و کمیسیون کم می‌شوند.
+ * معامله‌ای که حجمش به ۰٫۰۱ نمی‌رسد رد می‌شود. معامله‌ی زندهٔ پایان بازه جدا و شناور نشان داده می‌شود.
+ */
+function simulateMoney(setups, live, lastClose, cfg) {
+  let balance = cfg.capital;
+  let peak = balance;
+  let maxDD = 0;
+  let skipped = 0;
+  let wins = 0;
+  let sumWin = 0;
+  let sumLoss = 0;
+  let sumR = 0;
+  let closed = 0;
+  for (const t of setups) {
+    const lots = Math.floor(((balance * cfg.riskPct) / 100) / (t.risk * cfg.contract) / 0.01 + 1e-9) * 0.01;
+    if (lots < 0.01 || balance <= 0) {
+      skipped += 1;
+      continue;
+    }
+    const gross = (t.exitPx - t.entry) * t.dir * cfg.contract * lots;
+    const cost = cfg.spread * cfg.contract * lots + cfg.commission * lots;
+    const net = gross - cost;
+    balance += net;
+    closed += 1;
+    sumR += t.r;
+    if (net >= 0) {
+      wins += 1;
+      sumWin += net;
+    } else {
+      sumLoss += -net;
+    }
+    if (balance > peak) peak = balance;
+    if (peak > 0) maxDD = Math.max(maxDD, ((peak - balance) / peak) * 100);
+  }
+  let floating = null;
+  if (live) {
+    const lots = Math.floor(((balance * cfg.riskPct) / 100) / (live.risk * cfg.contract) / 0.01 + 1e-9) * 0.01;
+    if (lots >= 0.01) floating = (lastClose - live.entry) * live.dir * cfg.contract * lots;
+    else skipped += 1;
+  }
+  return {
+    balance,
+    closed,
+    wins,
+    skipped,
+    net: balance - cfg.capital,
+    returnPct: ((balance - cfg.capital) / cfg.capital) * 100,
+    avgR: closed > 0 ? sumR / closed : 0,
+    profitFactor: sumLoss > 0 ? sumWin / sumLoss : sumWin > 0 ? Infinity : 0,
+    maxDD,
+    floating,
+  };
+}
+
 defineIndicator({
   id: 'doubleTopRev',
   name: 'Double Top Reversal Setups',
@@ -301,6 +357,12 @@ defineIndicator({
     InpShowSteps: { default: true, label: 'برچسب مرحله‌ها (آخرین الگو)' },
     InpShowTags: { default: true, label: 'برچسب‌های زنده' },
     InpShowPanel: { default: true, label: 'داشبورد' },
+    InpBtOn: { default: true, label: 'بک‌تست داخلی (جدول پایین راست)' },
+    InpBtCapital: { default: 1000, kind: 'number', min: 1, label: 'بک‌تست: سرمایهٔ اولیه (دلار)' },
+    InpBtRisk: { default: 1, kind: 'number', min: 0.01, max: 100, step: 0.1, label: 'بک‌تست: ریسک هر معامله (٪ بالانس)' },
+    InpBtContract: { default: 100, kind: 'number', min: 1, label: 'بک‌تست: اندازهٔ قرارداد (طلا ۱۰۰)' },
+    InpBtSpread: { default: 0, kind: 'number', min: 0, label: 'بک‌تست: اسپرد (پوینت)' },
+    InpBtCommission: { default: 0, kind: 'number', min: 0, label: 'بک‌تست: کمیسیون به ازای هر لات (دلار)' },
     InpPanelPos: { default: 'top-right', options: [{ value: 'top-right', label: 'بالا راست' }, { value: 'bottom-right', label: 'پایین راست' }, { value: 'top-left', label: 'بالا چپ' }, { value: 'bottom-left', label: 'پایین چپ' }], label: 'موقعیت داشبورد' },
   },
   plots: [
@@ -549,6 +611,40 @@ defineIndicator({
       });
       drawings.push({
         kind: 'table', position: inputs.InpPanelPos, columns: 2, rows: rows.length, cells,
+        background: rgba(PANEL, 0.9), frameColor: FRAME, borderColor: FRAME,
+      });
+    }
+
+    if (inputs.InpBtOn) {
+      const bt = simulateMoney(eng.setups, eng.live, close[last], {
+        capital: inputs.InpBtCapital,
+        riskPct: inputs.InpBtRisk,
+        contract: inputs.InpBtContract,
+        spread: inputs.InpBtSpread * (chart?.point ?? 0),
+        commission: inputs.InpBtCommission,
+      });
+      const cells = [];
+      let row = 0;
+      const pair = (name, value, color) => {
+        cells.push({ column: 0, row, text: name, align: 'right', size: 9 });
+        cells.push({ column: 1, row, text: value, align: 'left', textColor: color ?? TEXT, bold: true, size: 9 });
+        row++;
+      };
+      cells.push({ column: 0, row, text: 'بک‌تست داخلی · Double Top', columnSpan: 2, align: 'center', bold: true, size: 9, textColor: TEXT });
+      row++;
+      const money = (v) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}`;
+      pair('سرمایه → پایان', `${inputs.InpBtCapital.toFixed(2)} → ${bt.balance.toFixed(2)}`);
+      pair('خالص', `${money(bt.net)} (${bt.returnPct.toFixed(1)}%)`, bt.net >= 0 ? WIN : LOSS);
+      pair('معامله‌ها', `${bt.closed} (برد ${bt.wins})`);
+      pair('نرخ برد', bt.closed ? `${((bt.wins / bt.closed) * 100).toFixed(0)}%` : '—');
+      pair('میانگین R', bt.closed ? `${fmtR(bt.avgR)}` : '—', bt.avgR >= 0 ? WIN : LOSS);
+      pair('ضریب سود', Number.isFinite(bt.profitFactor) ? bt.profitFactor.toFixed(2) : '∞');
+      pair('افت از قله', `${bt.maxDD.toFixed(1)}%`, bt.maxDD > 20 ? LOSS : undefined);
+      pair('ریسک هر معامله', `${inputs.InpBtRisk}% بالانس`, MUTED);
+      if (bt.floating != null) pair('زنده (شناور)', money(bt.floating), bt.floating >= 0 ? WIN : LOSS);
+      if (bt.skipped > 0) pair('ردشده (حجم کمتر از ۰٫۰۱)', `${bt.skipped}`, MUTED);
+      drawings.push({
+        kind: 'table', position: 'bottom-right', columns: 2, rows: row, cells,
         background: rgba(PANEL, 0.9), frameColor: FRAME, borderColor: FRAME,
       });
     }
