@@ -18,7 +18,7 @@
 | `indicators/lsrPro.js` | اندیکاتور | `lsrPro` | `buyFlag`، `sellFlag` (سیگنال)، `bslSweepFlag`، `sslSweepFlag`، `newBslFlag`، `newSslFlag` (برای هشدار) | — | ندارد | روی قیمت |
 | `indicators/lsrBacktest.js` | اندیکاتور | `lsrBacktest` | `buy`، `sell` (ورود) | — | `lsrPro` باید در فهرست اپ باشد؛ کتابخانهٔ `backtest` در همین فایل است | روی قیمت |
 | `indicators/doubleTopReversal.js` | اندیکاتور | `doubleTopRev` | `entryLong`، `entryShort` (ورود)، `exitFlag`، `topCand`، `bottomCand`، `failFlag` (برای هشدار) | — | ندارد | روی قیمت |
-| `indicators/doubleTopBacktest.js` | اندیکاتور | `doubleTopBacktest` | `buy`، `sell` (ورود؛ حد ضرر و حد سود پیش‌فرض از خود الگو) | — | `doubleTopRev` باید در فهرست اپ باشد؛ کتابخانهٔ `backtest` در همین فایل است | روی قیمت |
+| `indicators/doubleTopBacktest.js` | اندیکاتور | `doubleTopBacktest` | `buy`، `sell` (ورود؛ حد ضرر و حد سود پیش‌فرض از خود الگو) | — | `doubleTopRev` باید در فهرست اپ باشد؛ کتابخانهٔ `backtest` در همین فایل است (با خروج trail و زمانی) | روی قیمت |
 | `indicators/boxBreak.js` | اندیکاتور (فقط برای مطالعه) | `boxBreak` | `buy`، `sell` | — | ندارد | روی قیمت |
 | `libraries/backtest.js` | کتابخانه (اندیکاتور نیست) | — | تابع `backtest(bars, signals, settings)` | — | ندارد | بالای اندیکاتوری که از آن استفاده می‌کند |
 
@@ -51,7 +51,7 @@
 
 ### `doubleTopBacktest.js` — بک‌تست Double Top Reversal
 هر سیگنال ورود «Double Top Reversal» یک معامله است (ورود با بسته‌شدن همان کندل). **حد ضرر پیش‌فرض ابطال الگو است** و **حد سود پیش‌فرض هدف مدل خروج** (Fixed R یا حرکت اندازه‌گیری‌شده). در مدل Runner هدف ثابتی نیست، پس حد سود خالی است. هر دو را می‌توان دستی (پوینت) گذاشت یا خاموش کرد.
-**محدودیت:** خروج Runner با trail و خروج زمانی در بک‌تست نیست؛ معامله با حد ضرر یا سیگنال مخالف (در تنظیم «معکوس») بسته می‌شود. بنابراین نتیجه در مدل Runner با نتیجهٔ خود اندیکاتور فرق دارد.
+**خروج‌ها:** مدل Runner با trail (روی کلوز) و خروج زمانی (`InpMaxHold`) در بک‌تست هست و با خود اندیکاتور یکی است. «معکوس» پیش‌فرض خاموش است.
 **پیش‌نیاز:** `doubleTopReversal` را اول در اپ وارد کن.
 
 ### `boxBreak.js` — سقف‌شکن جعبه (فقط مطالعه)

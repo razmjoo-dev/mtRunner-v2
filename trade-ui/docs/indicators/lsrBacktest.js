@@ -11,6 +11,9 @@
 //             slDistance  فاصلهٔ حد ضرر از قیمت ورود (۰ = ندارد؛ اگر sl هم بدهی، sl مهم‌تر است)
 //             tpDistance  فاصلهٔ حد سود از قیمت ورود (۰ = ندارد)
 //             rr          حد سود = rr × فاصلهٔ حد ضرر (۰ = ندارد؛ اگر tpDistance هم بدهی، rr مهم‌تر است)
+//             trailR      (اختیاری، ۰ = ندارد) Runner: وقتی بهترین قیمت به trailR برابر فاصلهٔ حد ضرر رسید، حد ترِیل
+//                         فعال می‌شود و بسته‌شدن کندل زیر آن (یا بالای آن، برای فروش) معامله را می‌بندد. نیاز به sl یا slDistance.
+//             maxHold     (اختیاری، ۰ = ندارد) خروج زمانی: معامله در بستهٔ کندلی که maxHold کندل بعد از ورود است بسته می‌شود.
 //   settings  { capital, lotEvery, lotAmount, contract, leverage, point, spreadPoints, commission,
 //               compensate, callPercent, reverse, session: { on, start, end, closeAtEnd } }
 //             session.start/end: دقیقهٔ روز به وقت ایران (۰ تا ۱۴۳۹)؛ reverse: سیگنال مخالف، معامله را می‌بندد و معکوس باز می‌کند.
@@ -18,7 +21,7 @@
 // قاعدهٔ اجرا: ورود با قیمت بسته‌شدن همان کندل سیگنال؛ خرید با اسک (بید + اسپرد). حد ضرر و حد سود از کندل بعد بررسی می‌شوند.
 // کال مارجین: وقتی سرمایه به «سرمایهٔ اولیه منهای درصد کال» برسد، معامله بسته و حساب دیگر معامله نمی‌کند.
 // خروجی: { balance, worst, calledAt, trades, open, days, callDays }؛ هر معامله: side, bar, entry, lots, sl, tp,
-//         slDistance, tpDistance, to, exit, why ('sl'|'tp'|'call'|'session'|'reverse'), gross, fee, day.
+//         slDistance, tpDistance, to, exit, why ('sl'|'tp'|'call'|'session'|'reverse'|'trail'|'time'), gross, fee, day.
 
 const STEP = 0.01;
 const DAY = 86400000;
@@ -85,6 +88,9 @@ function backtest(bars, signals, settings) {
       side: signal.side, bar: i, entry, lots, sl, slDistance,
       tp: tpDistance > 0 ? entry + dir * tpDistance : 0,
       tpDistance,
+      trailR: signal.trailR > 0 && slDistance > 0 ? signal.trailR : 0,
+      maxHold: signal.maxHold > 0 ? signal.maxHold : 0,
+      bestR: 0,
     };
   };
 
@@ -139,6 +145,17 @@ function backtest(bars, signals, settings) {
         if (callFirst) { close(callPrice, 'call', i); continue; }
         if (slHit) { close(open.sl, 'sl', i); continue; }
         if (tpHit) { close(open.tp, 'tp', i); continue; }
+        // Runner: بهترین قیمت از بار ورود، و ترِیل روی کلوز (همان قاعدهٔ Double Top Reversal).
+        if (open.trailR > 0) {
+          open.bestR = Math.max(open.bestR, ((dir > 0 ? high : low) - open.entry) * dir / open.slDistance);
+          if (open.bestR >= open.trailR) {
+            const lvR = open.bestR - open.trailR;
+            const cR = ((closePrice - open.entry) * dir) / open.slDistance;
+            if (cR <= lvR) { close(closePrice, 'trail', i); continue; }
+          }
+        }
+        // خروج زمانی: پس از maxHold کندل از ورود، با بسته‌شدن همان کندل.
+        if (open.maxHold > 0 && i - open.bar >= open.maxHold) { close(closePrice, 'time', i); continue; }
         const equity = balance + (closePrice - open.entry) * dir * contract * open.lots - fee;
         if (equity > peak) peak = equity;
         worst = Math.max(worst, peak > 0 ? ((peak - equity) / peak) * 100 : 100);

@@ -93,4 +93,52 @@ assert.ok(hasLine(m, 100 - 2, tpLine), 'manual target: 200 points below the entr
 const o = run({ InpStop: 'off', InpTarget: 'off' });
 assert.equal(levelLines(o, stopLine).length + levelLines(o, tpLine).length, 0, 'no stop or target when both are off');
 
+// ---- the library's new exits: trail (Runner) and time, checked on their own ----
+const LIBFN = new Function(`${BT}\nreturn backtest;`)();
+const settings = { capital: 1000, lotEvery: 100, lotAmount: 0.01, contract: 100, leverage: 100, point: 0.01, spreadPoints: 0, commission: 0, compensate: false, callPercent: 50, reverse: false, session: { on: false } };
+const rawBars = (cl) => {
+  const b = { length: cl.length, time: [], open: [], high: [], low: [], close: [] };
+  let pv = cl[0];
+  cl.forEach((c, i) => { b.time.push(i * 60000); b.open.push(pv); b.high.push(Math.max(pv, c) + 0.5); b.low.push(Math.min(pv, c) - 0.5); b.close.push(c); pv = c; });
+  return b;
+};
+const one = (len, at, sig) => { const a = new Array(len).fill(null); a[at] = sig; return a; };
+{
+  const lb = { length: 6, time: [0, 1, 2, 3, 4, 5].map((i) => i * 60000), open: [100, 100, 105, 118, 109, 109], high: [100.5, 100.5, 106, 120, 110, 110], low: [99.5, 99.5, 104.5, 117.5, 108.5, 108.5], close: [100, 100, 105, 118, 109, 109] };
+  const t = LIBFN(lb, one(6, 1, { side: 'buy', sl: 90, trailR: 1 }), settings).trades;
+  assert.equal(t.length, 1);
+  assert.equal(t[0].why, 'trail', 'the trail closes the trade on the close that falls back to the trail');
+  assert.equal(t[0].to, 4);
+  assert.equal(t[0].exit, 109);
+  const flat = rawBars(new Array(10).fill(100));
+  const h = LIBFN(flat, one(10, 1, { side: 'sell', sl: 0, maxHold: 3 }), settings).trades;
+  assert.equal(h[0].why, 'time');
+  assert.equal(h[0].to, 4, 'the time exit is maxHold bars after the entry');
+}
+
+// ---- the backtest matches the indicator: same bar, same reason, same price ----
+const pathTail = [92, 88, 87, 89, 93, 98.5, 100, ...Array(12).fill(100)];
+const closesTrail = [...closes.slice(0, closes.length - 12), ...pathTail];
+const runEngine = (cl, over) => {
+  const b = rawBars(cl);
+  const inp = { ...defaults(dt), InpPivLen: 3, ...over };
+  return { b, eng: dt.calculate({ bars: b, inputs: inp, ta, chart }) };
+};
+const reasonOf = { 1: 'tp', 2: 'sl', 3: 'trail', 4: 'time' };
+for (const [label, cl, over, expect] of [
+  ['trail', closesTrail, { InpTrailR: 1 }, 3],
+  ['time', closes, { InpTrailR: 50, InpMaxHold: 10 }, 4],
+]) {
+  const { b, eng } = runEngine(cl, over);
+  const entry = eng.entryShort.findIndex((v) => v === 1);
+  assert.equal(entry, 42, `${label}: the pattern enters at bar 42`);
+  const exitBar = eng.exitFlag.findIndex((v) => v === 1);
+  assert.equal(eng.exitRes[exitBar], expect, `${label}: the engine exits with result ${expect}`);
+  const tr = LIBFN(b, one(b.length, entry, { side: 'sell', sl: eng.stopPx[entry], tpDistance: 0, trailR: over.InpTrailR <= 10 ? over.InpTrailR : 0, maxHold: over.InpMaxHold ?? 50 }), settings).trades;
+  assert.equal(tr.length, 1, `${label}: one trade`);
+  assert.equal(tr[0].why, reasonOf[expect], `${label}: the backtest closes for the same reason`);
+  assert.equal(tr[0].to, exitBar, `${label}: the same bar`);
+  assert.ok(Math.abs(tr[0].exit - eng.exitPx[exitBar]) < 1e-9, `${label}: the same price`);
+}
+
 console.log('doubleTopBacktest: all right');
