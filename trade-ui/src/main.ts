@@ -19,7 +19,7 @@ import { Library } from './library';
 import { CHART_TIMEFRAMES, Market } from './market';
 import { native } from './native';
 import { trades, type Trade } from './history';
-import { TradePanel } from './panel';
+import { TradePanel, ticketVolume } from './panel';
 import { explain, explainTrade } from './words';
 import { mcpToolList, runTool } from './mcp';
 import indicatorDocs from '../docs/WRITING-INDICATORS.md?raw';
@@ -89,21 +89,70 @@ const venueNow = (): Venue => {
 /** Offline the market is closed: no live candle, no stream. The chart is told so (its session phase). */
 const OFFLINE_PHASE = { phase: 'closed' as const, reason: 'آفلاین: داده‌های ذخیره‌شده' };
 const panel = new TradePanel(market, venueNow, (symbol) => void active()?.setSymbol(symbol), accountSheet);
-// The crosshair: a long press on a chart turns it on and a short tap turns it off (crosshair.ts). This button does the same.
-const crossButton = h('button', { class: `chart-button${look.crosshair ? ' on' : ''}`, title: 'نشانگر', 'aria-label': 'نشانگر', 'aria-pressed': String(look.crosshair) }, icon('crosshair'));
+// The crosshair: a long press on a chart turns it on and a short tap turns it off (crosshair.ts). It has no button of its own.
 const crosshair = new FreeCrosshair(() => charts.keys(), (on) => {
   look.crosshair = on;
   keepLook();
-  crossButton.classList.toggle('on', on);
-  crossButton.setAttribute('aria-pressed', String(on));
 });
-crossButton.addEventListener('click', () => crosshair.toggle(!crosshair.enabled));
 const liveButton = h('button', { class: 'chart-button', title: 'کندل زنده', 'aria-label': 'رفتن به کندل زنده' }, icon('live'));
 // The drawing tools are the chart's own; this button opens them from beside the others, out of the bar.
 const drawButton = h('button', { class: 'chart-button', title: 'ابزار رسم', 'aria-label': 'ابزار رسم' }, icon('draw'));
 drawButton.addEventListener('click', () => (document.querySelector<HTMLElement>('.chart .tcw-grid-cell-active') ?? document.querySelector<HTMLElement>('.chart .tcw-grid-cell'))?.querySelector<HTMLElement>('.tcw-sidebar-fab')?.click());
-const tools = h('div', { class: 'chart-tools' }, crossButton, drawButton, panel.button, liveButton);
+// The pending order: an entry line drawn on the chart with its stop and target, as a position's lines are. ✓ sends it, ⇅ turns
+// it to the other side, ✕ drops it.
+const pendingButton = h('button', { class: 'chart-button', title: 'سفارش در انتظار', 'aria-label': 'سفارش در انتظار' }, icon('pending'));
+const bracketConfirm = h('button', { class: 'chart-button ok', title: 'ثبت سفارش', 'aria-label': 'ثبت سفارش' }, icon('check'));
+const bracketFlip = h('button', { class: 'chart-button', title: 'خرید یا فروش', 'aria-label': 'خرید یا فروش' }, icon('flip'));
+const bracketCancel = h('button', { class: 'chart-button', title: 'لغو سفارش', 'aria-label': 'لغو سفارش' }, icon('cross'));
+const bracketBar = h('div', { class: 'bracket-bar' }, bracketConfirm, bracketFlip, bracketCancel);
+bracketBar.hidden = true;
+const tools = h('div', { class: 'chart-tools' }, bracketBar, pendingButton, drawButton, panel.button, liveButton);
 const screen = h('main', { class: 'trade-screen' }, bar.el, h('div', { class: 'stage' }, h('div', { class: 'chart-holder' }, chartBox, tools), panel.el));
+
+pendingButton.addEventListener('click', () => {
+  const widget = active();
+  if (!widget) return;
+  const chart = widget.getChart();
+  if (chart.isBracketActive()) return chart.cancelBracket();
+  const symbol = widget.getSymbol();
+  const quantity = ticketVolume(symbol) ?? market.knownSpec(symbol)?.volumeMin;
+  if (!quantity || !chart.startBracket('buy', undefined, { quantity })) toast('سفارش در انتظار الان ممکن نیست.', true);
+  else toast('خط ورود را روی نمودار بکشید، سپس ✓ را بزنید.');
+});
+bracketConfirm.addEventListener('click', () => {
+  const chart = active()?.getChart();
+  if (chart && !chart.confirmBracket()) toast('سفارش فرستاده نشد: حجم یا قیمت را بررسی کنید.', true);
+});
+bracketFlip.addEventListener('click', () => {
+  const chart = active()?.getChart();
+  const draft = chart?.getBracket();
+  if (!chart || !draft) return;
+  chart.cancelBracket();
+  chart.startBracket(draft.side === 'buy' ? 'sell' : 'buy', draft.entry, { quantity: draft.quantity });
+});
+bracketCancel.addEventListener('click', () => active()?.getChart().cancelBracket());
+
+/**
+ * The buttons stand at the bottom-left of the price pane: above the indicator panes, which they must not cover, and they move
+ * with its height when a pane is resized. Above the replay's bar too.
+ */
+function placeTools(): void {
+  const widget = active();
+  const holder = tools.parentElement;
+  const slot = widget?.getSlot('chart');
+  if (!widget || !holder || !slot) return;
+  const chart = widget.getChart();
+  const placing = chart.isBracketActive();
+  bracketBar.hidden = !placing;
+  pendingButton.classList.toggle('on', placing);
+  const plot = chart.getPlotRect();
+  const origin = holder.getBoundingClientRect().top;
+  let bottom = slot.getBoundingClientRect().top - origin + plot.y + plot.height;
+  const replay = holder.querySelector<HTMLElement>('.tcw-replay-bar');
+  if (replay) bottom = Math.min(bottom, replay.getBoundingClientRect().top - origin);
+  tools.style.top = `${Math.max(0, bottom - tools.offsetHeight - 12)}px`;
+}
+setInterval(placeTools, 120);
 
 liveButton.addEventListener('click', () => {
   if (!grid || market.offline) return;
@@ -377,7 +426,7 @@ function adopt(widget: ChartWidget): void {
   // A finger held on the chart pins a box of that bar's figures: not wanted here, and the chart has no switch for it.
   (chart as unknown as { interactionManager?: { setAltClickHandler?(handler: null): void } }).interactionManager?.setAltClickHandler?.(null);
   // A position's line keeps its close button only: reversing is in the position's sheet, where it asks first.
-  chart.setTradingConfig({ lineButtons: { cancel: true, close: true, reverse: false, removeStops: true, trailStop: true, addStops: true } });
+  chart.setTradingConfig({ enabled: true, lineButtons: { cancel: true, close: true, reverse: false, removeStops: true, trailStop: true, addStops: true } });
   // The chart drops a confirmation of a position whenever the positions are said again. Their marks move with every tick, so
   // only a change of the positions themselves may drop it (see Mt5Execution.publish).
   const pending = widget as unknown as { dropConfirmation(about?: string): void };

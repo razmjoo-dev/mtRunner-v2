@@ -1,4 +1,4 @@
-import { closing, h, ltr, money, put, toast, tone } from './dom';
+import { closing, h, ltr, money, put, readNumber, toast, tone } from './dom';
 import { icon } from './icons';
 import type { Market } from './market';
 import type { Venue } from './venue';
@@ -16,6 +16,12 @@ const volumes = (): Record<string, string> => {
     return {};
   }
 };
+
+/** The volume last typed in the ticket for `symbol`, in lots; undefined when none was. */
+export function ticketVolume(symbol: string): number | undefined {
+  const value = readNumber(volumes()[symbol] ?? '');
+  return value !== null && Number.isFinite(value) && value > 0 ? value : undefined;
+}
 
 /** The trading panel: a drawer under the chart (beside it on a phone held sideways), opened from the button on the chart. */
 export class TradePanel {

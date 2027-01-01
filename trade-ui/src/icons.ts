@@ -19,6 +19,11 @@ const PATHS = {
   wallet: 'M3 6h14v10H3zM3 6l10-3 4 3M13 11h2',
   down: 'M5 8l5 5 5-5',
   up: 'M5 12l5-5 5 5',
+  // A pending order: a level with an arrow into it (the chart's order line).
+  pending: 'M3 10h9M9 6l4 4-4 4M15 4v12',
+  check: 'M4 10.5l4 4 8-9',
+  cross: 'M5 5l10 10M15 5L5 15',
+  flip: 'M4 7h11l-3-3M16 13H5l3 3',
 } as const;
 export type IconName = keyof typeof PATHS;
 

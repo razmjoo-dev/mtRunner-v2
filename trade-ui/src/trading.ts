@@ -4,8 +4,11 @@ import type { Venue } from './venue';
 import { busy, confirmSheet, decimals, h, ltr, money, openSheet, put, readNumber, toast, tone } from './dom';
 import { inIran } from './clock';
 import { KINDS, SIDES, explain, explainTrade } from './words';
+import { levelField, type LevelField } from './levelField';
+import { orderError, volumeError } from './orderRules';
 
 type Kind = keyof typeof KINDS;
+
 
 const field = (label: string, input: HTMLElement): HTMLElement => h('label', { class: 'field' }, h('span', {}, label), input);
 const numberInput = (value: string, placeholder = ''): HTMLInputElement => h('input', { type: 'text', inputmode: 'decimal', dir: 'ltr', autocomplete: 'off', value, placeholder });
@@ -23,21 +26,14 @@ function take(input: HTMLInputElement, name: string, needed: boolean): number | 
   return value;
 }
 
-function volumeError(volume: number, spec: SymbolSpec): string {
-  if (volume < spec.volumeMin - 1e-9 || volume > spec.volumeMax + 1e-9) return `حجم باید بین ${spec.volumeMin} و ${spec.volumeMax} لات باشد.`;
-  const steps = volume / spec.volumeStep;
-  return spec.volumeStep > 0 && Math.abs(steps - Math.round(steps)) > 1e-6 ? `حجم باید مضربی از ${spec.volumeStep} لات باشد.` : '';
-}
-
-/** On which side of the price a stop loss, a take profit and a pending order's price have to be. */
-export function orderError(side: 'buy' | 'sell', kind: Kind, now: number, price: number, limit: number, sl: number, tp: number): string {
-  const up = side === 'buy' ? 1 : -1;
-  if (kind === 'limit' && (now - price) * up <= 0) return side === 'buy' ? 'قیمت خرید لیمیت باید پایین‌تر از قیمت بازار باشد.' : 'قیمت فروش لیمیت باید بالاتر از قیمت بازار باشد.';
-  if ((kind === 'stop' || kind === 'stopLimit') && (price - now) * up <= 0) return side === 'buy' ? 'قیمت خرید استاپ باید بالاتر از قیمت بازار باشد.' : 'قیمت فروش استاپ باید پایین‌تر از قیمت بازار باشد.';
-  const at = kind === 'market' ? now : kind === 'stopLimit' ? limit : price;
-  if (sl > 0 && (at - sl) * up <= 0) return side === 'buy' ? 'حد ضررِ خرید باید پایین‌تر از قیمت باشد.' : 'حد ضررِ فروش باید بالاتر از قیمت باشد.';
-  if (tp > 0 && (tp - at) * up <= 0) return side === 'buy' ? 'حد سودِ خرید باید بالاتر از قیمت باشد.' : 'حد سودِ فروش باید پایین‌تر از قیمت باشد.';
-  return '';
+/** A stop or target as the field reads it for `side`; says what is wrong and gives undefined when it cannot be used. */
+export function levelOf(field: LevelField, name: string, side: 'buy' | 'sell'): number | undefined {
+  const value = field.read(side);
+  if (value === undefined) {
+    toast(`${name} را درست وارد کنید.`, true);
+    return undefined;
+  }
+  return value;
 }
 
 /** A part of the trading panel, and what ends it. */
@@ -52,8 +48,14 @@ export function orderForm(venue: Venue, symbol: string, spec: SymbolSpec, volume
   const volume = numberInput(volumeText || String(spec.volumeMin));
   const price = numberInput('');
   const limit = numberInput('');
-  const sl = numberInput('', 'بدون حد');
-  const tp = numberInput('', 'بدون حد');
+  // The entry a stop or target is counted from: the market's price of that side, or the price of a pending order.
+  const entryOf = (side: 'buy' | 'sell'): number => {
+    if (kind !== 'market') return readNumber(kind === 'stopLimit' ? limit.value : price.value) ?? 0;
+    const quote = venue.quote(symbol);
+    return quote ? (side === 'buy' ? quote.ask : quote.bid) : 0;
+  };
+  const sl = levelField('حد ضرر', spec, 'sl', entryOf);
+  const tp = levelField('حد سود', spec, 'tp', entryOf);
   const kinds = h('div', { class: 'segments' });
   const prices = h('div', { class: 'fields' });
   const buttons = h('div', { class: 'row' });
@@ -93,8 +95,8 @@ export function orderForm(venue: Venue, symbol: string, spec: SymbolSpec, volume
     if (lots === undefined || !quote) return;
     const at = kind === 'market' ? 0 : take(price, 'قیمت', true);
     const then = kind === 'stopLimit' ? take(limit, 'قیمت لیمیت', true) : 0;
-    const stop = take(sl, 'حد ضرر', false);
-    const target = take(tp, 'حد سود', false);
+    const stop = levelOf(sl, 'حد ضرر', side);
+    const target = levelOf(tp, 'حد سود', side);
     if (at === undefined || then === undefined || stop === undefined || target === undefined) return;
     const wrong = volumeError(lots, spec) || orderError(side, kind, side === 'buy' ? quote.ask : quote.bid, at, then, stop, target);
     if (wrong) return toast(wrong, true);
@@ -104,7 +106,10 @@ export function orderForm(venue: Venue, symbol: string, spec: SymbolSpec, volume
       try {
         const done = await venue.trade('order', { symbol, side, type: kind, volume: lots, price: at || undefined, limit: then || undefined, sl: stop || undefined, tp: target || undefined });
         toast(kind === 'market' ? `${SIDES[side]} ${done.volume || lots} لات ${symbol} انجام شد.` : `سفارش ${KINDS[kind]} ${SIDES[side]} ثبت شد.`);
-        for (const input of [price, limit, sl, tp]) input.value = '';
+        price.value = '';
+        limit.value = '';
+        sl.clear();
+        tp.clear();
         pick('market');
         // The buttons stay where they are: a double tap is not a second order.
         await new Promise((ready) => setTimeout(ready, 1200));
@@ -125,7 +130,7 @@ export function orderForm(venue: Venue, symbol: string, spec: SymbolSpec, volume
     kinds,
     field('حجم (لات)', h('div', { class: 'stepper', dir: 'ltr' }, h('button', { 'aria-label': 'کمتر', onclick: () => step(-1) }, '−'), volume, h('button', { 'aria-label': 'بیشتر', onclick: () => step(1) }, '+'))),
     prices,
-    h('div', { class: 'fields two' }, field('حد ضرر', sl), field('حد سود', tp)),
+    h('div', { class: 'fields two' }, sl.el, tp.el),
   );
   drawKind();
   drawQuote();
@@ -138,8 +143,12 @@ function positionSheet(market: Market, venue: Venue, ticket: string): void {
   if (!first) return;
   const { symbol } = first;
   void market.spec(symbol).then((spec) => {
-    const sl = numberInput(priceText(first.sl, spec.digits), 'بدون حد');
-    const tp = numberInput(priceText(first.tp, spec.digits), 'بدون حد');
+    // A stop or target of the position is counted from its open price.
+    const entryOf = () => find()?.open ?? first.open;
+    const sl = levelField('حد ضرر', spec, 'sl', entryOf);
+    const tp = levelField('حد سود', spec, 'tp', entryOf);
+    sl.write(first.sl, first.side);
+    tp.write(first.tp, first.side);
     const part = numberInput(String(first.volume));
     const facts = h('div', { class: 'facts' });
     const draw = () => {
@@ -171,13 +180,14 @@ function positionSheet(market: Market, venue: Venue, ticket: string): void {
     put(
       sheet.body,
       facts,
-      h('div', { class: 'fields two' }, field('حد ضرر', sl), field('حد سود', tp)),
+      h('div', { class: 'fields two' }, sl.el, tp.el),
       h('button', {
         class: 'wide main',
         onclick: (event: Event) => {
           const position = find();
-          const s = take(sl, 'حد ضرر', false);
-          const t = take(tp, 'حد سود', false);
+          const side = position?.side ?? first.side;
+          const s = levelOf(sl, 'حد ضرر', side);
+          const t = levelOf(tp, 'حد سود', side);
           if (!position || s === undefined || t === undefined) return;
           void run(event, 'protect', { sl: s, tp: t }, 'حد ضرر و حد سود ثبت شد.');
         },
@@ -217,8 +227,12 @@ function pendingSheet(market: Market, venue: Venue, ticket: string): void {
   void market.spec(order.symbol).then((spec) => {
     const price = numberInput(priceText(order.price, spec.digits));
     const limit = numberInput(priceText(order.limit, spec.digits));
-    const sl = numberInput(priceText(order.sl, spec.digits), 'بدون حد');
-    const tp = numberInput(priceText(order.tp, spec.digits), 'بدون حد');
+    // A stop or target of the order is counted from the price typed for it (its own price when none is).
+    const entryOf = () => readNumber(price.value) || order.price;
+    const sl = levelField('حد ضرر', spec, 'sl', entryOf);
+    const tp = levelField('حد سود', spec, 'tp', entryOf);
+    sl.write(order.sl, order.side);
+    tp.write(order.tp, order.side);
     const stop = venue.subscribe(() => venue.account() !== null && !find() && sheet.close());
     const sheet = openSheet(`مدیریت سفارش · ${order.symbol}`, stop);
     const run = (event: Event, op: 'modify' | 'cancel', fields: Record<string, number>, done: string) =>
@@ -235,14 +249,14 @@ function pendingSheet(market: Market, venue: Venue, ticket: string): void {
       sheet.body,
       h('div', { class: 'facts' }, h('b', { class: order.side }, `${SIDES[order.side]} ${KINDS[order.type]}`), ltr(`${order.volume} @ ${order.price.toFixed(spec.digits)}`), h('small', {}, 'شماره ', ltr(ticket))),
       h('div', { class: 'fields' }, field(order.type === 'stopLimit' ? 'قیمت فعال‌شدن' : 'قیمت سفارش', price), order.type === 'stopLimit' && field('قیمت لیمیت', limit)),
-      h('div', { class: 'fields two' }, field('حد ضرر', sl), field('حد سود', tp)),
+      h('div', { class: 'fields two' }, sl.el, tp.el),
       h('button', {
         class: 'wide main',
         onclick: (event: Event) => {
           const p = take(price, 'قیمت', true);
           const l = order.type === 'stopLimit' ? take(limit, 'قیمت لیمیت', true) : 0;
-          const s = take(sl, 'حد ضرر', false);
-          const t = take(tp, 'حد سود', false);
+          const s = levelOf(sl, 'حد ضرر', order.side);
+          const t = levelOf(tp, 'حد سود', order.side);
           if (p === undefined || l === undefined || s === undefined || t === undefined) return;
           void run(event, 'modify', { price: p, sl: s, tp: t, ...(l ? { limit: l } : {}) }, 'سفارش تغییر کرد.');
         },

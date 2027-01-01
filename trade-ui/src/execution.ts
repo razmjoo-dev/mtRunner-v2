@@ -1,5 +1,6 @@
 import type { AccountSummary, ConnectionState, ExecutionAdapter, ExecutionEventType, ExecutionListener, OrderCancelIntent, OrderModifyIntent, OrderPlaceIntent, PositionCloseIntent, PositionModifyIntent, PositionReverseIntent, TradingOrder, TradingPosition } from '@tradecanvas/chart';
 import type { Market, PendingOrder, Position } from './market';
+import { orderError, volumeError } from './orderRules';
 
 const orNone = (price: number): number | undefined => (price > 0 ? price : undefined);
 
@@ -131,9 +132,46 @@ export class Mt5Execution implements ExecutionAdapter {
     }
   }
 
-  /** New orders come from the app's own order sheet, which shows the volume first. */
-  placeOrder(_intent: OrderPlaceIntent): Promise<TradingOrder> {
-    return Promise.reject(new Error('Orders are placed from the order sheet.'));
+  /**
+   * An order asked for on the chart (a pending order drawn with its stop and target, or a bracket): checked as the order sheet
+   * checks one, and sent to MetaTrader the same way. What MetaTrader refuses is shown, and the order is not listed.
+   */
+  placeOrder(intent: OrderPlaceIntent): Promise<TradingOrder> {
+    const fail = (error: unknown): Promise<never> => {
+      this.failed(error);
+      return Promise.reject(error);
+    };
+    const symbol = intent.symbol ?? '';
+    const spec = this.market.knownSpec(symbol);
+    const quote = this.market.quotes.get(symbol);
+    if (!spec || !quote) return fail(new Error('قیمت این نماد در دسترس نیست.'));
+    const kind = intent.type;
+    const lots = intent.quantity ?? 0;
+    // A stop-limit order has its trigger (the stop price) and its limit; the others have one price.
+    const trigger = kind === 'stopLimit' ? (intent.stopPrice ?? 0) : kind === 'market' ? 0 : intent.price;
+    const limit = kind === 'stopLimit' ? intent.price : 0;
+    const stop = intent.stopLoss ?? 0;
+    const target = intent.takeProfit ?? 0;
+    const now = intent.side === 'buy' ? quote.ask : quote.bid;
+    const wrong = volumeError(lots, spec) || orderError(intent.side, kind, now, trigger, limit, stop, target);
+    if (wrong) return fail(new Error(wrong));
+    return this.market
+      .trade('order', { symbol, side: intent.side, type: kind, volume: lots, price: trigger || undefined, limit: limit || undefined, sl: stop || undefined, tp: target || undefined }, intent.clientOrderId)
+      .then(
+        (done): TradingOrder => ({
+          id: done.order,
+          symbol,
+          side: intent.side,
+          type: kind,
+          price: kind === 'stopLimit' ? limit : trigger,
+          stopPrice: kind === 'stopLimit' ? trigger : undefined,
+          quantity: lots,
+          clientOrderId: intent.clientOrderId,
+          stopLoss: stop || undefined,
+          takeProfit: target || undefined,
+        }),
+        fail,
+      );
   }
 
   modifyOrder({ orderId, newPrice, newStopPrice }: OrderModifyIntent): Promise<void> {
